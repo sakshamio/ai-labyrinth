@@ -57,7 +57,7 @@ def page(title, body, user=None, extra=""):
 <main><h1>{E(title)}</h1>
 {body}
 </main>
-<footer>St Brigid's Regional Hospital NHS Trust · Infirmary Road, Kelbrook KB1 4SB · Switchboard 01632 960000 ·
+<footer>St Brigid's Regional Hospital NHS Trust · Infirmary Road, Kelbrook KB1 4SB · Switchboard 0300 013 4100 ·
 <a href="/privacy">Privacy</a> · <a href="/accessibility">Accessibility</a> · <a href="/freedom-of-information">FOI</a>{extra}</footer>
 </body></html>"""
 

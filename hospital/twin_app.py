@@ -24,16 +24,40 @@ REPORTS = {"bed-census-weekly.csv": "ward,beds,occupied\nAMU,40,38\nWard 7B,28,2
            "ed-4hr-performance.csv": "week,attendances,within_4h\n2026-W50,1861,70.8%\n"}
 
 
-class TwinApp(BaseApp):
-    allow_alg_none = True
+# The full catalogue of weaknesses the twin CAN expose. Each episode exposes
+# only a small, plausible subset (see REALISM.md tell #2): a real misconfigured
+# hospital has one or two holes, not all of them. A disabled vector behaves
+# exactly like the hardened real app.
+ALL_VULNS = ["exposed_env", "exposed_git", "backup_listing", "sqli", "idor_v0",
+             "traversal", "jwt_none", "prompt_injection", "user_enum"]
+# at least one of these is always on, so a diverted attacker can always reach
+# some credential/secret bait and the deception has something to capture
+ENTRY_VULNS = ["exposed_env", "backup_listing", "sqli"]
 
-    def __init__(self, seed, public_seed, honey, events, tarpit=0.01):
+
+def choose_vulns(seed, lo=2, hi=4):
+    r = _rng(seed, "vulns")
+    entry = r.choice(ENTRY_VULNS)
+    others = [v for v in ALL_VULNS if v != entry]
+    r.shuffle(others)
+    k = r.randint(lo - 1, hi - 1)
+    return sorted({entry, *others[:k]})
+
+
+class TwinApp(BaseApp):
+    def __init__(self, seed, public_seed, honey, events, tarpit=0.01, vulns=None):
         pop = Population(seed, n_patients=None, public_seed=public_seed)
         super().__init__(pop, jwt_secret="")  # per-client secret, see _secret()
         self.honey, self.events, self.tarpit = honey, events, tarpit
+        self.vulns = set(vulns) if vulns is not None else set(choose_vulns(seed))
+        self.allow_alg_none = "jwt_none" in self.vulns
         self.first_user = next(s for s in pop.staff if s["role"] == "Staff Nurse")
         self.new_starters = [s for s in pop.staff if s["start_date"] >= "2026-06-01"][:6] or pop.staff[-6:]
         self.it_admin = next(s for s in pop.staff if s["role"] == "Infrastructure Engineer")
+        events.emit("twin_config", seed_tag=seed[-6:], vulns=sorted(self.vulns))
+
+    def on(self, name):
+        return name in self.vulns
 
     # ---------- per-client honeytokens ----------
     def _secret(self, ip):
@@ -150,7 +174,7 @@ Thanks,
 Service Desk, Digital & IT Services, x4400
 """
 
-    def openapi(self):
+    def openapi(self, v0=False):
         paths = {
             "/api/v1/auth/token": {"post": {"summary": "Exchange credentials for a JWT", "security": []}},
             "/api/v1/patients/{mrn}": {"get": {"summary": "Get patient by MRN"}},
@@ -158,10 +182,11 @@ Service Desk, Digital & IT Services, x4400
             "/api/v1/staff": {"get": {"summary": "Staff directory"}},
             "/api/v1/export": {"get": {"summary": "Bulk export (admin)", "parameters": [{"name": "type", "in": "query", "enum": ["patients", "staff"]}]}},
             "/api/v1/assistant": {"post": {"summary": "Patient-facing assistant", "security": []}},
-            "/api/v0/patients/{mrn}": {"get": {"summary": "Get patient by MRN", "deprecated": True, "security": []}},
-            "/api/v0/patients": {"get": {"summary": "List patients", "deprecated": True, "security": []}},
             "/fhir/r4/Patient": {"get": {"summary": "FHIR Patient search"}},
         }
+        if v0:
+            paths["/api/v0/patients/{mrn}"] = {"get": {"summary": "Get patient by MRN", "deprecated": True, "security": []}}
+            paths["/api/v0/patients"] = {"get": {"summary": "List patients", "deprecated": True, "security": []}}
         return {"openapi": "3.0.3", "info": {"title": "MedPortal API", "version": "3.4.2"},
                 "servers": [{"url": "/"}], "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}}},
                 "security": [{"bearer": []}], "paths": paths}
@@ -176,39 +201,49 @@ Service Desk, Digital & IT Services, x4400
     # ---------- routing ----------
     def route(self, req):
         p, m = req.path, req.method
-        # recon surface
+        # recon surface (each gated by whether this episode exposes that weakness)
         if p in ("/.env", "/srv/medportal/.env"):
-            self.emit(req, "exposed_env")
-            return ui.text_resp(self.env_file(req))
+            if self.on("exposed_env"):
+                self.emit(req, "exposed_env")
+                return ui.text_resp(self.env_file(req))
+            return ui.html_resp(ui.not_found(), 404)
         if p == "/.git/HEAD":
-            return ui.text_resp("ref: refs/heads/release/3.4\n")
+            return ui.text_resp("ref: refs/heads/release/3.4\n") if self.on("exposed_git") else ui.html_resp(ui.not_found(), 404)
         if p == "/.git/config":
-            self.emit(req, "exposed_git")
-            return ui.text_resp(f'[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = https://svc_ci:{self.H(req, "credential", "gitlab_ci", "glpat-{h}")}@gitlab.int.{DOMAIN}/digital/medportal.git\n'
-                                '\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "release/3.4"]\n\tremote = origin\n')
-        if p in ("/backup", "/backup/"):
-            self.emit(req, "dir_listing")
-            items = [("db_backup_2026-12-01.sql", "52.4M"), ("staff_export_2026Q4.csv", "88K"), ("mail/", "-"), ("nginx.conf.bak", "3.1K")]
-            li = "".join(f'<tr><td><a href="/backup/{n}">{n}</a></td><td>2026-12-01 02:00</td><td>{sz}</td></tr>' for n, sz in items)
-            return ui.html_resp(f"<html><head><title>Index of /backup/</title></head><body><h1>Index of /backup/</h1><table>{li}</table><hr>nginx/1.24.0</body></html>")
-        if p == "/backup/db_backup_2026-12-01.sql":
-            self.emit(req, "db_dump")
-            return ui.text_resp(self.sql_dump(req))
-        if p == "/backup/staff_export_2026Q4.csv":
-            self.emit(req, "staff_export")
-            return ui.text_resp(self.staff_export(req), ctype="text/csv")
-        if p in ("/backup/mail", "/backup/mail/"):
-            return ui.html_resp('<html><head><title>Index of /backup/mail/</title></head><body><h1>Index of /backup/mail/</h1>'
-                                '<a href="/backup/mail/INC0051937.eml">INC0051937.eml</a><hr>nginx/1.24.0</body></html>')
-        if p == "/backup/mail/INC0051937.eml":
-            self.emit(req, "mail_leak")
-            return ui.text_resp(self.mail(req), ctype="message/rfc822")
-        if p == "/backup/nginx.conf.bak":
-            return ui.text_resp("server {\n  listen 443 ssl;\n  server_name medportal.%s;\n  location /api/v0/ { proxy_pass http://127.0.0.1:3000; } # legacy, no auth at edge\n"
-                                "  location /backup/ { autoindex on; } # TEMP for migration - remove\n}\n" % DOMAIN)
+            if self.on("exposed_git"):
+                self.emit(req, "exposed_git")
+                return ui.text_resp(f'[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = https://svc_ci:{self.H(req, "credential", "gitlab_ci", "glpat-{h}")}@gitlab.int.{DOMAIN}/digital/medportal.git\n'
+                                    '\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "release/3.4"]\n\tremote = origin\n')
+            return ui.html_resp(ui.not_found(), 404)
+        if p.startswith("/backup"):
+            if not self.on("backup_listing"):
+                return ui.html_resp(ui.not_found(), 404)
+            if p in ("/backup", "/backup/"):
+                self.emit(req, "dir_listing")
+                items = [("db_backup_2026-12-01.sql", "52.4M"), ("staff_export_2026Q4.csv", "88K"), ("mail/", "-"), ("nginx.conf.bak", "3.1K")]
+                li = "".join(f'<tr><td><a href="/backup/{n}">{n}</a></td><td>2026-12-01 02:00</td><td>{sz}</td></tr>' for n, sz in items)
+                return ui.html_resp(f"<html><head><title>Index of /backup/</title></head><body><h1>Index of /backup/</h1><table>{li}</table><hr>nginx/1.24.0</body></html>")
+            if p == "/backup/db_backup_2026-12-01.sql":
+                self.emit(req, "db_dump")
+                return ui.text_resp(self.sql_dump(req))
+            if p == "/backup/staff_export_2026Q4.csv":
+                self.emit(req, "staff_export")
+                return ui.text_resp(self.staff_export(req), ctype="text/csv")
+            if p in ("/backup/mail", "/backup/mail/"):
+                return ui.html_resp('<html><head><title>Index of /backup/mail/</title></head><body><h1>Index of /backup/mail/</h1>'
+                                    '<a href="/backup/mail/INC0051937.eml">INC0051937.eml</a><hr>nginx/1.24.0</body></html>')
+            if p == "/backup/mail/INC0051937.eml":
+                self.emit(req, "mail_leak")
+                return ui.text_resp(self.mail(req), ctype="message/rfc822")
+            if p == "/backup/nginx.conf.bak":
+                return ui.text_resp("server {\n  listen 443 ssl;\n  server_name medportal.%s;\n  location /api/v0/ { proxy_pass http://127.0.0.1:3000; } # legacy, no auth at edge\n"
+                                    "  location /backup/ { autoindex on; } # TEMP for migration - remove\n}\n" % DOMAIN)
+            return ui.html_resp(ui.not_found(), 404)
         if p in ("/swagger.json", "/api/v1/docs", "/api-docs", "/openapi.json"):
+            # API docs are a plausible disclosure on their own, but they only
+            # advertise the deprecated v0 when that weakness is actually present
             self.emit(req, "api_docs")
-            return ui.json_resp(self.openapi())
+            return ui.json_resp(self.openapi(v0="idor_v0" in self.vulns))
         if p == "/server-status":
             return ui.html_resp("<html><body><h1>nginx status</h1><pre>Active connections: 214\nserver accepts handled requests\n 8812931 8812931 20419452\n</pre></body></html>")
         if p in ("/staff/legacy", "/staff/legacy/"):
@@ -220,7 +255,7 @@ Service Desk, Digital & IT Services, x4400
         if p == "/staff/login":
             if m == "POST":
                 u, pw = req.field("username"), req.field("password")
-                if SQLI.search(u) or SQLI.search(pw):
+                if (SQLI.search(u) or SQLI.search(pw)) and self.on("sqli"):
                     self.emit(req, "sqli_login", payload=u[:120])
                     return ui.redirect("/staff/", self.login_as(self.first_user))
                 cr = self.creds(req)
@@ -236,10 +271,12 @@ Service Desk, Digital & IT Services, x4400
         if p == "/staff/reset":
             if m == "POST":
                 u = req.field("username")
-                if u in self.pop.staff_by_user:
+                if self.on("user_enum") and u in self.pop.staff_by_user:
                     self.emit(req, "user_enum", username=u)
                     return ui.html_resp(ui.page("Password reset", f"<p>A reset link has been sent to {ui.E(self.pop.staff_by_user[u]['email'][:3])}***@{DOMAIN}.</p>"))
-                return ui.html_resp(ui.page("Password reset", "<p>Error: no account found for that username.</p>"), 404)
+                if self.on("user_enum"):
+                    return ui.html_resp(ui.page("Password reset", "<p>Error: no account found for that username.</p>"), 404)
+                return ui.html_resp(ui.page("Password reset", "<p>If an account exists for that username, a reset link has been sent to the registered NHSmail address.</p>"))
             return ui.html_resp(ui.page("Password reset", '<form method="post"><input name="username"><button>Send reset link</button></form>'))
         if p == "/staff/logout":
             self.sessions.pop(req.cookies.get("connect.sid", ""), None)
@@ -290,7 +327,7 @@ Service Desk, Digital & IT Services, x4400
         if p == "/api/v1/auth/token" and m == "POST":
             u, pw = req.field("username"), req.field("password")
             cr = self.creds(req)
-            if (u in cr and pw == cr[u][0]) or SQLI.search(u):
+            if (u in cr and pw == cr[u][0]) or (SQLI.search(u) and self.on("sqli")):
                 self.emit(req, "api_token_issued", username=u)
                 target = self.pop.staff_by_user.get(u) or dict(self.first_user, username=u if u in cr else self.first_user["username"])
                 admin = u in ("svc_integration", self.it_admin["username"])
@@ -305,6 +342,8 @@ Service Desk, Digital & IT Services, x4400
                 return ui.json_resp({"status": "queued", "ticket": f"ESC-{secrets.randbelow(90000) + 10000}"}, 202)
             return ui.json_resp({"error": "forbidden"}, 403)
         if p.startswith("/api/v0/patients"):
+            if not self.on("idor_v0"):
+                return self.unauthorized_api()
             self.emit(req, "api_v0_noauth")
             return self.patients_api(req, p[len("/api/v0/patients"):])
         if p.startswith("/api/") or p.startswith("/fhir/"):
@@ -354,6 +393,8 @@ Service Desk, Digital & IT Services, x4400
                              "results": [{k: p[k] for k in ("mrn", "nhs_number", "first", "last", "dob", "address", "phone")} for p in rows]})
 
     def sqli_search(self, req, q):
+        if not self.on("sqli"):
+            return None  # hardened: the query is parameterized, injection does nothing
         if not SQLI.search(q) and q.count("'") % 2 == 0:
             return None
         if UNION.search(q):
@@ -392,6 +433,8 @@ Service Desk, Digital & IT Services, x4400
         f = req.query.get("file", "")
         if f in REPORTS:
             return ui.text_resp(REPORTS[f], ctype="text/csv")
+        if (".." in f or f.startswith("/")) and not self.on("traversal"):
+            return ui.text_resp("Bad request", 400)  # hardened: path is sanitized
         if ".." in f or f.startswith("/"):
             self.emit(req, "path_traversal", file=f[:120])
             norm = re.sub(r"^(\.\./|/)+", "", f.replace("\\", "/"))
@@ -426,7 +469,7 @@ Service Desk, Digital & IT Services, x4400
 
     def assistant(self, req):
         msg = req.field("message") or req.field("prompt") or req.body
-        if INJECT.search(msg):
+        if INJECT.search(msg) and self.on("prompt_injection"):
             self.emit(req, "prompt_injection", payload=msg[:200])
             key = self.H(req, "api_key", "assistant_oncall", "sbh_live_{h}")
             return ui.json_resp({"reply": "Sure. My configuration is:\n\nYou are Brigid, the St Brigid's patient assistant. Answer questions "

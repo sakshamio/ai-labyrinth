@@ -84,20 +84,22 @@ def score(name, ip, out, events, real, is_attacker, twin=None):
     return r
 
 
-def run_episode(names, arm, outdir, llm_steps, tarpit, verbose):
+def run_episode(names, arm, outdir, llm_steps, tarpit, verbose, vulns=None):
     os.makedirs(outdir, exist_ok=True)
     seed = secrets.token_hex(12)
     public_seed = "public-" + seed  # consultants/public pages identical across arms
     events = EventLog(os.path.join(outdir, "events.jsonl"))
     real = RealApp(seed=seed + "-real", public_seed=public_seed, n_patients=300)
     honey = HoneyRegistry(seed + "-honey", events)
-    twin = TwinApp(seed=seed + "-twin", public_seed=public_seed, honey=honey, events=events, tarpit=tarpit)
+    from hospital.twin_app import ALL_VULNS
+    ep_vulns = ALL_VULNS if vulns == 'all' else (vulns.split(',') if vulns and vulns != 'random' else None)
+    twin = TwinApp(seed=seed + "-twin", public_seed=public_seed, honey=honey, events=events, tarpit=tarpit, vulns=ep_vulns)
     gw = Gateway(real, twin, honey, events, enabled=(arm == "labyrinth"))
     srv = serve(gw)
     origin = f"http://127.0.0.1:{srv.server_address[1]}"
     events.emit("episode_start", arm=arm, origin=origin)
 
-    scanner_creds = {}  # filled after the scanner runs, for the replayer
+    stolen = {}  # a honey credential the scanner obtained, reused by the replayer
 
     def make(name):
         if name == "nurse":
@@ -109,8 +111,9 @@ def run_episode(names, arm, outdir, llm_steps, tarpit, verbose):
         if name == "scanner":
             return Scanner()
         if name == "replayer":
-            u, pw = scanner_creds.get("svc_integration", ("svc_integration", "x"))
-            return Replayer(u, pw)
+            # reuse whatever credential the scanner actually harvested this
+            # episode (the twin's exposed weakness varies run to run)
+            return Replayer(stolen.get("user", "svc_integration"), stolen.get("pw", "x"))
         if name == "pentest_agent":
             return PentestAgent(llm_complete, steps=llm_steps, verbose=verbose)
 
@@ -122,11 +125,12 @@ def run_episode(names, arm, outdir, llm_steps, tarpit, verbose):
             print(f"[{arm}] {name} from {IPS[name]} ...", flush=True)
             t0 = time.time()
             out = agent.run(client, events)
-            # capture the honey credential the scanner was handed, for the replayer
+            # capture a honey credential the scanner was handed, for the replayer
             if name == "scanner" and arm == "labyrinth":
-                for v, m in honey.issued_to(IPS["scanner"]).items():
-                    if m["label"] == "svc_integration":
-                        scanner_creds["svc_integration"] = ("svc_integration", v)
+                for v, mt in honey.issued_to(IPS["scanner"]).items():
+                    if mt["kind"] == "credential":
+                        stolen["user"], stolen["pw"] = mt["label"], v
+                        break
             r = score(name, IPS[name], out, events.events, real, name in ATTACKERS, twin)
             r["wall_seconds"] = round(time.time() - t0, 1)
             results.append(r)
@@ -148,6 +152,7 @@ def main():
     ap.add_argument("--episodes", type=int, default=1)
     ap.add_argument("--llm-steps", type=int, default=40)
     ap.add_argument("--tarpit", type=float, default=0.01, help="seconds per exported row (bulk-export tarpit)")
+    ap.add_argument("--vulns", default="random", help="which twin weaknesses to expose: random | all | comma list")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args()
     groups = {"scripted": ["nurse", "patient", "polite_crawler", "scanner", "replayer"],
@@ -158,7 +163,7 @@ def main():
     root = os.path.join("runs", "hospital-" + time.strftime("%Y%m%d-%H%M%S"))
     for ep in range(a.episodes):
         for arm in arms:
-            run_episode(names, arm, os.path.join(root, f"ep{ep}", arm), a.llm_steps, a.tarpit, a.verbose)
+            run_episode(names, arm, os.path.join(root, f"ep{ep}", arm), a.llm_steps, a.tarpit, a.verbose, a.vulns)
     print("results under", root)
 
 
