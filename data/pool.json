@@ -1,0 +1,421 @@
+[
+ {
+  "kind": "meeting",
+  "title": "Firmware 4.3.1 post-release review — Embedded Group weekly, 2026-10-08",
+  "paragraphs": [
+   "Attendees: Petter Rønning (embedded lead), Synne Bakkejord (QA), Marcus Leira (field support), Ida Gjerde (docs). Held in Klubb 2B, Trondheim, with a dial-in from Ålesund. Minutes by Synne Bakkejord.",
+   "Firmware 4.3.1 shipped 2026-10-02 and is now at 41% of the installed base per the cloud telemetry pull. The dual-reference compensation work introduced in the 4.2 line is stable — drift readings on the HX-410 and HX-600 are holding in the 18 ppm/°C band, with three outlier units traced to a connector seating issue rather than the compensation algorithm. Marcus raised 11 support tickets in week one, nine of which were people running Halvorsen Studio 6 against a 4.3.1 target; docs will get a 'check your Studio version' banner before the October release notes go out.",
+   "Open items: Petter to decide whether the HX-520 vibration analyser gets the revised auto-zero wizard ordering in 4.3.2 or waits for 4.4, since the sequence change invalidates a few customer macro scripts. QA wants two more weeks of 72-hour soak on the HX-880 chassis with the battery pack cycling before we sign off on the fast-charge profile. Next review 2026-10-15, same room."
+  ]
+ },
+ {
+  "kind": "meeting",
+  "title": "Bergen lab ramp-up — operations sync #7, 2026-02-11",
+  "paragraphs": [
+   "Present: Torill Nyhamn (calibration operations), Åsmund Vik (facilities), Hanne Solberg (scheduling), plus two visiting technicians from Trondheim. Agenda: throughput against plan for Q1.",
+   "The new Bergen facility is up and running with 1,200 m² of ISO 17025 calibration space, and all 14 technicians have completed internal scope sign-off. Bench occupancy is at 68% of planned capacity as of week 6; the HX-990 benches are the bottleneck, with average turnaround down from 9.4 working days to 5.1 since January. Åsmund reported the humidity loop in room B2 is still hunting ±1.5 °C overnight and a vendor is booked for 2026-02-24.",
+   "Hanne proposed moving the HX-910 torque sensor queue to Bergen entirely from 2026-03-02, which would free roughly 30 bench-hours per week in Trondheim. Decision deferred until the Ålesund team confirms they can absorb the extra HX-735 load cell interface work. Action: Torill to draft the revised scope annex for the accreditation body by end of February."
+  ]
+ },
+ {
+  "kind": "meeting",
+  "title": "HX-880 Field DAQ Chassis — battery and thermal debrief, 2025-11-19",
+  "paragraphs": [
+   "Room: Kjelleren. Attendees: Kristian Moen (hardware), Eldrid Løkke (mechanical), Jørgen Aas (logistics), observant from QA by video.",
+   "The eight hot-swappable slot design passed the 500-cycle insertion test without latch wear beyond spec, but two prototypes showed thermal throttling on slot 7 when all bays were populated with HX-600 pressure transducer modules in a 40 °C chamber. Kristian believes the fix is a fan curve revision in firmware rather than a duct change, which would keep the current tooling.",
+   "The 72-hour battery pack figure holds at 40 °C ambient and 6-of-8 slots populated; at 8-of-8 slots we are seeing closer to 61 hours in real field logging, and logistics wants that caveat in the datasheet before the spring trade shows. Jørgen flagged that pack lead time from the supplier has slipped from 8 to 13 weeks, so we may need to build a February buffer stock of 250 units. Next checkpoint 2025-12-10."
+  ]
+ },
+ {
+  "kind": "meeting",
+  "title": "Østfold Wind reference account review — marketing/sales, 2026-04-07",
+  "paragraphs": [
+   "Attendees: Marthe Eikeland (product marketing), Ole Henrik Strandskjær (key accounts), two application engineers. Purpose: shape the case study before the wind O&M conference in September.",
+   "Østfold Wind deployed 160 HX-520 vibration analysers across their onshore fleet and report a 31% reduction in unplanned gearbox downtime year over year. Their maintenance lead has agreed to a quote and to a joint technical blog post, conditional on us not naming individual turbines. We still need their written sign-off on the downtime baseline calculation — the current figure comes from their CMMS export, not an independent audit.",
+   "Marthe wants the story framed around the auto-zero workflow rather than raw sensor counts, since the 31% number invites comparison with competitors' larger installations. Ole Henrik will chase the signed approval by 2026-04-30; if it slips, we hold the case study for the autumn instead. Internal note: application engineering will prepare a one-page deployment summary showing how 160 units were provisioned through Halvorsen Studio 7."
+  ]
+ },
+ {
+  "kind": "meeting",
+  "title": "2027 price list and HX-990 service plan — commercial meeting, 2026-08-20",
+  "paragraphs": [
+   "Present: Randi Berg (commercial director), Nordal Eide (product management), finance representative, and the Nordic channel manager by phone.",
+   "Decision taken: list prices hold steady for 2027 across the full range, including the HX-200 strain gauge amplifier and HX-735 load cell interface. The rationale is that component costs normalised through 2026 and a mid-year increase would complicate tender positioning against two competitors who have signalled flat pricing. Freight surcharges may still appear as a separate line for deliveries outside the EU.",
+   "The HX-990 calibration bench will carry a free second-year service plan from 2027-01-01, on top of the standard 3-year instrument warranty (5 years for benches). Channel margin on the bundled plan stays at 12% so resellers do not lose ground when quoting against unbundled deals. Randi to circulate the revised price list draft to the channel by 2026-09-04 for comment before publication."
+  ]
+ },
+ {
+  "kind": "policy",
+  "title": "Firmware Release, Version Support and Deprecation Policy (POL-SW-007, Rev. 4)",
+  "paragraphs": [
+   "This policy governs release, support and deprecation of embedded firmware for the full instrument range (HX-200, HX-410, HX-520, HX-600, HX-735, HX-880, HX-910 and HX-990). The current production release is 4.3.1, issued 2026-10-02, and Halvorsen Studio 7.2 or newer is the minimum companion software for any device running 4.x. Firmware artifacts are built only from the tagged release branch in the internal build service; local or developer-machine builds are never accepted as a support baseline.",
+   "We support the current minor release plus the immediately preceding minor release for twelve months after the successor reaches general availability. On 4.2.x this means security and critical-fix support until 2026-12-31, after which customers are moved to 4.3.1 by the Application Engineering team. Note for support staff: 4.2 is the first release with dual-reference compensation, so no customer should ever be advised to downgrade below 4.2 — drift performance regresses from 18 ppm/°C back to the legacy 40 ppm/°C figure.",
+   "Every release passes the standard checklist: full regression on the six bench rigs in Trondheim, a 72-hour thermal soak on at least two HX-880 chassis, verification of the auto-zero wizard over USB-C, and a published SBOM attached to the release record. Firmware images are signed in the build service and the signing environment is separate from the ticketing environment. Deprecation notices go out at least 90 days ahead to all organisations with an active support agreement, copied to the regional distributor contacts."
+  ]
+ },
+ {
+  "kind": "policy",
+  "title": "Halvorsen Cloud API Access, Tenant Provisioning and Key Issuance Policy (POL-IT-021, Rev. 6)",
+  "paragraphs": [
+   "The Halvorsen Cloud API is exposed as a REST interface over HTTPS at api.halvorsen.example/v3. Plain HTTP, non-TLS transports and any form of shared or cross-tenant credential use are prohibited; all integration traffic must terminate at the v3 endpoint with TLS 1.2 or better. Credentials are always issued per organisation, never per individual engineer, and are scoped to the tenant's own device fleet.",
+   "Provisioning requests go to the Integration team through the standard service desk queue and must include the customer organisation number, contact engineer, expected devices and expected request volume. Default rate limits are 60 requests per minute per organisation with a burst of 20; the Integration team (currently Anders Berge and Tuomas Nygaard) raises limits only with a written justification from the customer's project lead. Turnaround for a new tenant is two working days, or five during the July and December shutdown periods.",
+   "Credentials are rotated every 24 months, or immediately on any request from the customer, and must be revoked within one working day of a named contact leaving the customer organisation. Keys are delivered out of band — the service desk may state that a credential has been issued, but never reproduces the credential value in a ticket, e-mail or chat thread. Access logs are retained for 18 months under the records schedule and reviewed quarterly for dormant tenants."
+  ]
+ },
+ {
+  "kind": "policy",
+  "title": "Bergen Calibration Laboratory — Capacity, Booking and Turnaround Policy (POL-QA-014, Rev. 3)",
+  "paragraphs": [
+   "The Bergen laboratory, brought into service in the first quarter of 2026, adds 1,200 m² of ISO 17025 accredited calibration space and 14 technicians to the network, complementing the existing Trondheim bench capacity. Accredited scopes are published per instrument family; HX-990 bench work and HX-600 pressure calibration are covered at Bergen, while torque work on the HX-910 remains with Trondheim until the 2027 scope extension is approved.",
+   "Standard turnaround for an incoming instrument is five working days from receipt, with a 48-hour express option billed at 1.5× the standard calibration rate. On-site calibration can be scheduled for deployments of eight or more units, which is typical for HX-520 and HX-880 fleets, and requires a five-working-day lead time so the correct reference standards and uncertainty budgets are booked in advance.",
+   "Bookings are made in the lab scheduler and a held slot expires after 24 hours if not confirmed by the customer contact. Instruments arriving without a valid booking are queued behind scheduled work; the lab lead may not accept walk-in units, including units belonging to Halvorsen staff. All certificates are issued by the lab manager, countersigned by a second technician, and archived for ten years."
+  ]
+ },
+ {
+  "kind": "policy",
+  "title": "Warranty, RMA and Loaner Instrument Policy (POL-CS-003, Rev. 8)",
+  "paragraphs": [
+   "All Halvorsen instruments carry a three-year warranty from date of shipment; calibration benches, including the HX-990, carry five years. Orders placed for 2027 delivery include a complimentary second-year service plan on the HX-990, which Service Operations must activate manually in the order system at the point of shipment — the discount code alone does not create the service record.",
+   "An RMA number (format HAL-RMA-#####) is mandatory before any unit is returned to Trondheim. The customer covers inbound freight and we cover outbound freight on warranty returns; out-of-warranty repairs are quoted before work starts and are not started on a verbal approval. Units must be shipped in ESD packaging, and HX-880 chassis are returned with the 72-hour battery pack disconnected and packed separately.",
+   "The loaner pool consists of twelve HX-880 field chassis with battery packs and four HX-520 analysers. Loaners ship within three working days of RMA approval for customers under a Platinum support agreement, and within seven working days for Standard. Loaners are tracked by asset tag, must be returned within 45 days, and are inspected and re-zeroed by Service Operations before going back into the pool."
+  ]
+ },
+ {
+  "kind": "policy",
+  "title": "Public Information Classification and Web Content Publication Policy (POL-COM-011, Rev. 5)",
+  "paragraphs": [
+   "All material that leaves Halvorsen Instruments AS is classified as Public, Internal or Restricted. Public material is limited to product specifications, list pricing, application notes, approved case studies and company facts; anything touching network topology, firmware internals, source repositories, calibration uncertainty internals or customer contracts is Restricted by default and may not appear on the website, in datasheets or in distributor collateral.",
+   "Approved reference facts are maintained in the single source-of-truth document by Marketing (Sunniva Haugen) and include, among others, the Østfold Wind deployment of 160 HX-520 units with a 31% reduction in unplanned gearbox downtime, the Bergen laboratory expansion figures, and the statement that list prices hold steady through 2027. Page owners may not publish numbers that are not in that document, even if they are technically correct — figures are synchronised quarterly to avoid conflicting claims between the website, datasheets and sales decks.",
+   "Publication workflow is: page owner drafts, Marketing reviews for tone and claims, Quality reviews for regulated statements, then the web team publishes. Customer names, logos and deployment details require written consent filed in the customer record. Employee personal data, private e-mail addresses and direct mobile numbers must never be published; the web team runs a scheduled review of all public pages on the first Monday of each month and raises an Internal ticket for any drift found."
+  ]
+ },
+ {
+  "kind": "policy",
+  "title": "Technical Support Escalation and Response Time Policy (POL-CS-009, Rev. 7)",
+  "paragraphs": [
+   "Support runs in three tiers from Trondheim: L1 service desk, L2 Application Engineering, L3 design and firmware engineering. Hours are 08:00–16:30 CET Monday to Friday, with an on-call rota for Severity 1 covering weekends and Norwegian public holidays. Severity 1 means a down production line or a safety-relevant measurement fault; Severity 4 is a documentation or cosmetic request.",
+   "Target first responses are two hours for Severity 1, eight working hours for Severity 2, two working days for Severity 3 and five working days for Severity 4. Severity 1 tickets are staffed continuously until a workaround exists, and L3 is engaged automatically if no diagnosis is reached within four hours. Every escalation must carry the instrument serial number, firmware version, Halvorsen Studio version and a description of the connection path — USB-C or the field bus — since roughly a third of early escalations in 2025 turned out to be host-side configuration.",
+   "Tickets are closed only after customer confirmation, or automatically after fourteen days of customer silence with two reminders sent. Any fault that affects measurement accuracy triggers a quality record and, where the same symptom appears three or more times in a rolling quarter, a formal CAPA is opened by Quality with a named owner and a 60-day target. Support metrics — first response, time to workaround and reopen rate — are reviewed monthly by the Service Operations lead."
+  ]
+ },
+ {
+  "kind": "runbook",
+  "title": "HX-880 Field DAQ Firmware Rollback Runbook",
+  "paragraphs": [
+   "Purpose and scope: Use this runbook when Field Systems needs to move an HX-880 chassis between firmware 4.3.1 and the 4.2 dual-reference compensation profile after a failed canary. Confirm the site change ticket, rack elevation, and eight-slot inventory before any USB-C cable is connected.",
+   "Pre-check: Verify Halvorsen Studio 7 build 7.4.2 or newer, battery pack charge above the 72-hour rating margin, and auto-zero completed at 18-24 °C. Record current firmware as 4.3.1 (released 2026-10-02) in the service note, even if the target is a rollback.",
+   "Execution: Apply the approved package, run the auto-zero wizard, and verify all populated modules report drift compensation enabled. If any slot fails handshake twice, escalate to Platform On-call rather than swapping the chassis or clearing the full configuration."
+  ]
+ },
+ {
+  "kind": "runbook",
+  "title": "Bergen ISO 17025 Calibration Intake Runbook",
+  "paragraphs": [
+   "Purpose and scope: Lab Ops uses this runbook for instruments arriving at the Bergen calibration space, which adds 1,200 m² of ISO 17025 capacity and 14 technician stations. Intake is capped at 42 units per day during the 2026 ramp-up window.",
+   "Receiving: Scan the packing list against the RMA, check for shipping damage, and place HX-990 benches in Bay C because they carry the 5-year warranty path. Standard instruments stay in Bay A unless the customer requests expedited drift verification.",
+   "Scheduling: Assign each unit to a technician queue and book the reference standard before the physical calibration starts. If the queue exceeds 10 working days, notify Service Planning and offer the Trondheim overflow bench slot."
+  ]
+ },
+ {
+  "kind": "runbook",
+  "title": "Halvorsen Cloud API v3 Telemetry Support Runbook",
+  "paragraphs": [
+   "Purpose and scope: Support Engineers use this runbook when an organization reports missing telemetry from the Halvorsen Cloud API at api.halvorsen.example/v3. The API is REST over HTTPS, and access is scoped per organization through the partner portal.",
+   "Triage: First confirm the customer firmware is 4.3.1 or later, USB-C link state is stable, and Halvorsen Studio 7 shows the device as registered. Then check the last successful upload timestamp and compare it with the organization’s polling window.",
+   "Escalation: For 429 responses, advise retry with jitter and reduce polling to 60-second intervals for up to 2 hours. For 5xx responses or gaps longer than 4 hours, open a Platform incident with request IDs, site code, and firmware version; do not paste access values into the ticket."
+  ]
+ },
+ {
+  "kind": "runbook",
+  "title": "HX-520 Vibration Analyzer Site Deployment Runbook",
+  "paragraphs": [
+   "Purpose and scope: Field Systems uses this runbook for HX-520 rollouts modeled on the Østfold Wind deployment of 160 units. The acceptance target is a measurable reduction in unplanned gearbox downtime, with 31% used as the reference outcome.",
+   "Installation: Mount each HX-520 on the designated gearbox bearing housing, route USB-C away from cable trays, and confirm the chassis ground before enabling continuous capture. Tag each unit with turbine ID, sensor position, and installation date in the customer asset sheet.",
+   "Commissioning: Run the auto-zero wizard, collect a 30-minute baseline, and verify vibration channels are not clipped above 95% of range. If a site misses the baseline window, reschedule that turbine rather than backfilling from another position."
+  ]
+ },
+ {
+  "kind": "runbook",
+  "title": "USB-C Device Onboarding and Auto-Zero Runbook",
+  "paragraphs": [
+   "Purpose and scope: Use this runbook for first connection of HX-series instruments to Halvorsen Studio 7. It applies to strain, temperature, vibration, pressure, load cell, DAQ, torque, and calibration bench models unless a product-specific annex says otherwise.",
+   "Connection: Connect the instrument over USB-C, launch Halvorsen Studio 7, and wait for the device card to show Ready. Do not start the auto-zero wizard while the fixture is loaded, the temperature is changing faster than 2 °C per minute, or the battery pack is below 20%.",
+   "Validation: Complete the auto-zero wizard, save the zero reference, and record firmware version, ambient temperature, and operator station in the job note. All instruments carry a 3-year warranty, so repeated zero failures should be routed to Warranty Diagnostics before field adjustment."
+  ]
+ },
+ {
+  "kind": "runbook",
+  "title": "2027 Quote Desk Price Hold and HX-990 Service Plan Runbook",
+  "paragraphs": [
+   "Purpose and scope: Quote Desk uses this runbook for 2027 quotations where list prices hold steady and the customer is considering an HX-990 Calibration Bench. Confirm the quote date, product line, warranty category, and whether the customer is asking for standard or extended service.",
+   "Pricing check: Apply the current 2027 list price sheet and do not add escalation for HX-200, HX-410, HX-520, HX-600, HX-735, HX-880, or HX-910 line items. For HX-990, add the free second-year service plan to the configuration note so the benefit is visible on the proposal.",
+   "Approval and handoff: Standard instruments include a 3-year warranty, while calibration benches include 5 years. If the quote includes more than 40 units or a delivery window inside 15 working days, route it to Supply Chain Planning before sending the proposal."
+  ]
+ },
+ {
+  "kind": "wiki",
+  "title": "Firmware 4.3.1 — regression matrix and sign-off status",
+  "paragraphs": [
+   "Firmware 4.3.1 went to the public channel 2026-10-02 (build 4.3.1.8841) after a six-week cycle in the Trondheim firmware guild. The release carries forward the dual-reference compensation introduced in 4.2, so the drift spec we quote is 18 ppm/°C against the 40 ppm/°C we had before that release; anything regressing above 20 ppm/°C on the rig is treated as a P1. Kari-Anne Solberg owns the release checklist, Petter Rønning owns the HX-520 and HX-910 legs.",
+   "The nightly rig currently holds 46 DUTs: 8× HX-200, 6× HX-410, 10× HX-520, 6× HX-600, 6× HX-735, 6× HX-880, plus one HX-990 bench (unit B-003) as the reference instrument. Thermal cycling runs −10 °C to +55 °C in the chamber with a 15-minute soak at each stop; auto-zero is suppressed during the sweep so the wizard does not mask the drift we are measuring. Runs are logged in FW-RIG-2026 with a run ID per chamber hour.",
+   "Sign-off requires three green legs (metrology, comms/USB-C, hot-swap) plus a clean 72-hour battery endurance run on the HX-880. Open items as of 2026-09-28: FW-2211 (slot 7 inrush, see the HX-880 page) is accepted as a known issue with a documented workaround, and FW-2224 (Studio 7 mapping of Norwegian locale decimal comma) is deferred to 4.3.2. Do not cut a hotfix branch for cosmetic UI strings — Rønning's rule of thumb is that anything a customer can fix with Studio 7 goes to the next minor release."
+  ]
+ },
+ {
+  "kind": "wiki",
+  "title": "Bergen lab — ISO 17025 scope, capacity and booking flow",
+  "paragraphs": [
+   "The Bergen site (FjellsidenVeien 12, second floor) added 1,200 m² of ISO 17025 calibration space and is now staffed with 14 technicians across two shifts. Scope covers HX-200, HX-410, HX-520, HX-600, HX-735, HX-910 and the HX-880 front-end modules; the HX-990 bench itself is calibrated in Trondheim because the transport cage for the bench frame is not rated for road travel above 180 km. Metrology questions on uncertainty budgets go to Sunniva Kleppe, shift lead for the temperature chambers.",
+   "Capacity as of Q1 2026 is roughly 55 certificates per week, split 60/40 between customer instruments and internal DUTs from the firmware rig. Lead time is quoted at 4 working days for Trondheim inbound and 7 for Bergen when the customer ships direct. If you need a slot inside 48 hours, ask Kleppe before promising anything to the customer — the chamber interlock maintenance on the second Thursday of each month eats about a day and a half of throughput.",
+   "Certificates are issued through the LabFlow queue with the DKD-traceable reference number in the header block; never hand-edit a certificate, request a re-issue instead. Reminder for anyone quoting service: from 2027 list prices hold steady and the HX-990 ships with a free second-year service plan, which Bergen books as labour code SVC-990-P2 rather than a separate order line."
+  ]
+ },
+ {
+  "kind": "wiki",
+  "title": "HX-880 Field DAQ Chassis — hot-swap slot quirks (support notes)",
+  "paragraphs": [
+   "The chassis ships with eight hot-swappable slots, backplane revision C from serial 2604-01100 upward. Slot 7 still shows a brief 24 V inrush transient when a load-cell module is re-inserted under load; on backplane rev C and earlier this can trip the module's own protection and log a spurious ERR-SLOT entry. The workaround in the field guide is to insert, wait for the READY LED (about 3 seconds), then re-enable the channel in Studio 7. Firmware 4.3.1 softens the transient but does not eliminate it on rev B boards.",
+   "The 72-hour battery pack is measured at 25 °C with all eight slots populated and 1 kHz sampling; realistic field runtime with vibration channels at 5 kHz is closer to 40 hours. Customers who quote our 72-hour figure back at us have usually read the datasheet, so the honest answer is that endurance depends on sample rate and radio usage, not on pack age. Battery conditioning runs (full discharge to 10 %, then 6-hour charge) are recommended quarterly and can be scheduled remotely from Studio 7 under Maintenance → Pack.",
+   "Common tickets: ERR-SLOT-07 (see above), ERR-BUS-02 (backplane I²C arbitration, usually a module seated at 80 % — reseat, do not replace the chassis), and clock skew between modules after a hot swap when the chassis firmware is below 4.2. If a unit is under three years old it goes to RMA as normal; benches and modules carry five years, which catches people out because most of them assume a flat three-year term."
+  ]
+ },
+ {
+  "kind": "wiki",
+  "title": "Østfold Wind — HX-520 rollout post-installation review (March 2026)",
+  "paragraphs": [
+   "Østfold Wind took 160 HX-520 units across eleven turbines in the Fredrikstad and Skjee parks, commissioned between 2025-11-17 and 2026-02-06. The measured outcome, logged by their reliability group after two quarters, is a 31 % reduction in unplanned gearbox downtime, which is the number Sales should use — the earlier 22 % figure quoted in the Q4 deck was a partial-quarter cut and should not be repeated. Full report is in the account folder under OSTFOLD-2025-Q4.",
+   "Installation notes worth carrying forward: mounting studs torqued to 12 Nm with the supplied washer, cable slack loop of at least 120 mm at the gearbox housing, and no zip-tie runs closer than 200 mm to the generator phase cables. Six units came back with connector strain (all mounted without the strain-relief boot) and two had radio dropouts where the hub door sits against the mast ladder; both were fixed with a 3 m extension and a repositioned antenna, no hardware swap.",
+   "Auto-zero was run per turbine before commissioning and the baseline spectra are stored in their tenant. Their site lead now runs the quarterly check himself using the wizard; we did not sell the monitoring add-on, so any drift alerting has to be pulled through the API on their side. Spare kit shipped: 16 cables, 12 strain-relief boots, 4 spare mount sets — reorder code SP-KIT-520A."
+  ]
+ },
+ {
+  "kind": "wiki",
+  "title": "Halvorsen Cloud API v3 — tenant onboarding checklist (Customer Ops)",
+  "paragraphs": [
+   "The API is REST over HTTPS at api.halvorsen.example/v3 and every organisation gets its own key issued per tenant; keys are not shared, not per-device, and not per-user. Customer Ops raises the key in the provisioning queue, the tenant admin pastes it into Studio 7 under Cloud → Credentials, and Studio stores it locally. Keys rotate on a 12-month cadence and the renewal window opens 30 days before expiry — set the reminder when you create the tenant, not later.",
+   "Useful endpoints: GET /v3/devices for the inventory, GET /v3/readings?device=&from=&to= for telemetry (page size caps at 500, cursor-based paging), and GET /v3/calibration-events for certificate history. Rate limit is 60 requests per minute per key with a 429 and a Retry-After header when you exceed it; anything needing bulk history should schedule an export rather than loop. Errors are JSON with a machine-readable code plus a human string, and the request-id in the header is what Support needs when a customer reports a failure.",
+   "House rules: keys never go into tickets, wiki pages, screenshots or sample configs — redact them before attaching anything to a case. If a customer asks us to hold or test their key, the answer is that we can verify the tenant is active but not read the key back out. Sandbox tenants (suffix -sb) have no rate limit worth worrying about and reset nightly at 02:00 CET, which is the usual place to demo integrations."
+  ]
+ },
+ {
+  "kind": "wiki",
+  "title": "USB-C connection troubleshooting — Halvorsen Studio 7 (Tier 1 runbook)",
+  "paragraphs": [
+   "Standard path for every instrument: connect over USB-C to a data-capable port (not a hub, not a display port), install Halvorsen Studio 7 — currently 7.2.4 — and run the auto-zero wizard. The wizard needs the instrument at thermal steady state, so tell the customer to power up 20 minutes before zeroing; most 'drift' complaints we receive in the first week are cold-start artefacts, not bad hardware.",
+   "Known failure modes: on Windows 11 24H2 the first install sometimes binds the generic USB composite driver, which shows the device as 'HX unknown' in Device Manager — uninstall the device, tick delete driver, replug, and let Studio 7 install the Halvorsen driver. Cables matter: charge-only USB-C cables are the single biggest cause of no-enumeration tickets and we ship data cables with every HX-880 module. On macOS, Studio 7 needs the serial accessory permission granted on first connect or the device lists but returns empty readings.",
+   "Auto-zero errors: EZ-101 means the fixture is still moving (wait, reseat), EZ-114 means the reading is outside the zeroing window and usually points at a wiring or excitation problem on HX-200 and HX-735 installations, EZ-130 is a firmware/Studio mismatch and is fixed by updating one side or the other, not both. If two attempts fail with the same code, escalate to the metrology queue with the studio log attached and the firmware version string — before escalating, confirm the warranty term, since instruments are 3 years and calibration benches 5."
+  ]
+ },
+ {
+  "kind": "incident",
+  "title": "INC-2026-0417: HX-200 auto-zero aborts with E-207 after 4.3.1 upgrade (lots 2641-2647)",
+  "paragraphs": [
+   "Raised 2026-10-19 08:42 CEST by the Nordic support desk after 11 tickets landed in 36 hours: HX-200 units upgraded from 4.2.4 to 4.3.1 abort the auto-zero wizard with E-207 \"reference channel mismatch\" and refuse to leave CONFIG mode. Initial triage by Marit S. ruled out cabling and USB-C hubs; three units reproduced the fault on a clean bench in Trondheim within 20 minutes.",
+   "Root cause found 2026-10-21 by the firmware team: the 4.2.x-to-4.3.x migration routine copies the legacy single-reference offset block but drops the dual-reference pair written by firmware 4.2, so the compensation table falls back to the pre-4.2 profile and drift returns toward 40 ppm/°C. Affected units carry lot codes 2641-2647 (build weeks 16-25, 2026); roughly 640 of 4,120 units shipped in that window, all with 4.2.x preinstalled."
+  ],
+  "paragraphs_extra": null,
+  "resolution": "Hotfix 4.3.2 shipped 2026-10-28 rewrites the reference map and re-runs auto-zero without an RMA. CAPA-2026-071 adds a migration regression test to the nightly matrix and a note in the Halvorsen Studio 7 upgrade dialog."
+ },
+ {
+  "kind": "incident",
+  "title": "INC-2025-0873: Relative humidity excursion in Bergen lab chamber C2 during commissioning",
+  "paragraphs": [
+   "Detected 2025-11-06 between 14:20 and 19:05 CET when the chamber C2 logger flagged 48 % RH against a 30 ± 4 % setpoint for 4 h 45 min. Two HX-990 calibration benches, four reference pressure controllers and 22 customer-return DUTs were in the enclosure during the excursion.",
+   "Facilities traced the fault to the HVAC controller still running PID gains tuned for the old 600 m² section; after the Bergen extension opened up the 1,200 m² footprint the two new condensers pulled the space well below dew point and the humidifier loop overshot. The site's 14 technicians had no alarm routing configured yet, so the excursion ran for almost five hours before a manual check."
+  ],
+  "resolution": "All 22 DUTs went to quarantine, six were recalibrated and nine released back to stock; nothing left the building with out-of-tolerance data because the Bergen scope is not yet part of the ISO 17025 accreditation. CAPA-2025-118 closed 2025-11-27 with retuned control loops, chamber alarm routing to the on-call phone tree, and a 30-minute RH tolerance alarm."
+ },
+ {
+  "kind": "incident",
+  "title": "INC-2025-0642: Halvorsen Cloud API v3 latency degradation, 47 minutes",
+  "paragraphs": [
+   "Opened 2025-08-14 09:12 CET when the platform on-call saw p95 latency on api.halvorsen.example/v3 climb from ~210 ms to 2.4 s, with 3.1 % of requests returning 504. Telemetry sync from the Østfold Wind deployment (160 HX-520 units polling at 2 s intervals through a self-hosted gateway) was hammering a single org key bucket after the customer's gateway was re-pointed from staging to production.",
+   "The autoscaler had settled at three gateway pods because the rule keys on CPU, and the JSON work per request is dominated by TLS handshake and serialisation rather than CPU. Ola B. raised the pod count to eight at 09:34, applied a temporary 50 req/s per-organisation rate limit at 09:41, and the error rate cleared at 09:59."
+  ],
+  "resolution": "34 organisations using the v3 API received a status note the same afternoon; no keys were revoked and no data was lost, though roughly 19,000 poll cycles were retried. Action items: per-org rate limits by contract tier, a 429 with Retry-After on all v3 endpoints, and an autoscaling rule based on in-flight requests instead of CPU."
+ },
+ {
+  "kind": "incident",
+  "title": "INC-2026-0158: HX-880 slot 5 dropout and battery pack BMS thermal trip at Østfold Wind",
+  "paragraphs": [
+   "Reported 2026-02-11 13:05 CET by the site technician: chassis DA-0442 dropped slot 5 off the internal bus twice in an hour, then the 72-hour battery pack BMS latched a thermal trip with a cell-group reading of 61 °C. The chassis fell over to internal storage as designed and no acquisition data was lost.",
+   "Field inspection by the Trondheim hardware group on 2026-02-14 found elevated contact resistance on the slot 5 riser, a known weak joint on backplane lot 2604. Of 47 chassis in that lot, three showed the same signature above 120 mΩ; the pack itself was healthy, but BMS firmware 1.8.3 trips 8 °C lower than 1.9.0, which is why the event looked worse than the hardware warranted."
+  ],
+  "resolution": "Backplane and pack swapped on DA-0442 (NCR-2026-033), lot 2604 flagged in the traceability system, and all 47 units in the lot contacted for a 30-minute riser check before the next service visit. BMS 1.9.0 was pushed to the remaining 61 field chassis by 2026-02-27."
+ },
+ {
+  "kind": "incident",
+  "title": "INC-2026-0301: Intermittent HX-520 channel dropouts at Østfold Wind after gateway replacement",
+  "paragraphs": [
+   "Opened 2026-03-17 07:52 CET when the site SCADA reported 9 of 160 HX-520 units losing IEPE excitation for 20-90 s at a time, leaving gaps in gearbox vibration trending for about three hours. The customer had swapped its Modbus TCP gateway the previous evening as part of a planned switch upgrade.",
+   "Investigation with the site's maintenance lead on 2026-03-18 showed the new gateway was polling at 250 ms and had re-addressed the analyser segment, while two HX-520 units had chafed sensor cables in the same tray as the new drop. Firmware 4.3.0's changed sampling clock made the bus contention visible as excitation dropouts rather than simple CRC retries, which is why the fault pattern looked new."
+  ],
+  "resolution": "Poll interval set to 500 ms, static addressing restored on the analyser segment, and all 160 units moved to 4.3.1 during the 2026-03-20 window; both damaged cables replaced. No unplanned gearbox downtime was attributed to the gap, and the site's 31 % reduction versus the 2024 baseline is unchanged. Lesson logged: gateway changes at customer sites now require a change note to Halvorsen Field Support 48 h in advance."
+ },
+ {
+  "kind": "spec",
+  "title": "SPEC-880-MECH-004 Rev C — HX-880 Field DAQ Chassis: Slot Power Budget and Thermal Envelope",
+  "paragraphs": [
+   "Rev C was ratified at the 2026-01-14 design review with Sensor Systems Group and supersedes Rev B (2025-03-06). The eight hot-swappable slots are fed from a common backplane with 3.3 V and 12 V rails; each analogue slot has a continuous budget of 14 W and a 30 s inrush allowance of 18 W before the hot-swap controller current-limits. Chassis mass is 6.4 kg with the 340 Wh LiFePO4 pack fitted, 4.9 kg without.",
+   "Thermal envelope: fan-less convection is valid to 40 °C ambient, above which the internal blower at 62 % duty holds slot-face temperature within 8 °C of the internal reference. Slot 3 is reserved for the comms module (measured 4.5 W typical, 6.1 W with LTE active) and must not be populated with an HX-600 excitation card. Battery discharge is derated 15 % above 45 °C and 30 % below -10 °C; the 72-hour runtime claim in the datasheet assumes 25 °C and six populated slots.",
+   "Open items carried to ECO-3318: slot insertion cycling must be re-verified to 5,000 cycles on the revised guide pins, and the latch preload spec needs a torque figure from K. Rygg before Rev C can be released to the DVT build. Nothing in Rev C changes the connector footprint, so existing cable harnesses carry over unchanged."
+  ]
+ },
+ {
+  "kind": "spec",
+  "title": "SPEC-FW-431-DRIFT-02 — Dual-Reference Compensation: Verification Procedure for Firmware 4.3.1",
+  "paragraphs": [
+   "This procedure covers acceptance of the dual-reference compensation path introduced in the 4.2 release, which cut amplifier drift from 40 ppm/°C to 18 ppm/°C on the HX-200 front end. Firmware 4.3.1 (released 2026-10-02) inherits the same compensation tables with the 4.3 interpolation fix from FW-2291, so the full chamber run is repeated rather than sampled.",
+   "Test set is 12 HX-200 units (six engineering samples, six production units from lot 2638) plus two HX-410 loggers as reference dummies. Chamber profile: -10 °C to +55 °C in 5 °C steps, 30 min soak per step, 8 h logging at 1 S/s per channel after the soak stabilises. Drift is computed by least-squares over the +10 to +40 °C window and reported per unit, not per lot average.",
+   "Acceptance criteria: no unit worse than 20 ppm/°C, no unit showing more than 2.5 ppm/°C step change at the compensation handover point, and zero auto-zero retries longer than 900 ms. Any single unit outside limits goes to the firmware team as a defect against FW-431-DRIFT-02 before the release note is signed off; H. Bakkan owns the sign-off."
+  ]
+ },
+ {
+  "kind": "spec",
+  "title": "SPEC-BGN-CAL-011 Rev B — Bergen Calibration Lab: Station Layout and Turnaround Targets",
+  "paragraphs": [
+   "The Bergen facility adds 1,200 m² of ISO 17025 calibration space, with the scope extension approved by Accreditation Norway on 2025-11-20 and the first accredited certificates issued 2026-01-08. Rev B of this spec reflects the final hall layout after the shaker isolation pit was moved 4 m north during commissioning.",
+   "Station inventory: six strain-gauge benches (HX-200 and HX-735 as DUT), two dry-well rigs to 1,250 °C for HX-410, four vibration fixtures for HX-520 and HX-910, two deadweight pressure testers for HX-600, and one HX-990 bench held as the lab reference. Fourteen technicians are staffed across two day shifts, with the Thursday night window reserved for the deadweight testers because of the pump noise.",
+   "Planning targets: 42 DUTs per week at steady state, standard turnaround five working days from receipt, expedite 48 h at a 1.18 internal cost factor. Calibration benches (5-year warranty class) are scheduled separately and must not be placed on the expedite lane, since the reference bench cannot leave the building."
+  ]
+ },
+ {
+  "kind": "spec",
+  "title": "SPEC-520-WIND-007 — HX-520 Vibration Analyzer: Nacelle Mounting and Cable Routing for Wind Installations",
+  "paragraphs": [
+   "Written after the Østfold Wind deployment, where 160 HX-520 units were installed across 40 turbines and unplanned gearbox downtime fell 31 % against the prior 24-month baseline. This spec captures what we learned about mounting so the pattern is repeatable on the next two wind contracts.",
+   "Mount on the gearbox housing radially with the supplied HX-520-MB2 bracket, M8 fasteners at 24 Nm, and never on a sheet-metal cover or the cooling shroud. Two units per turbine are standard (drive-end and non-drive-end); the third channel is left spare for the condition-monitoring integrator. Leave a 120 mm cable slack loop at the gland and clamp the harness every 250 mm to avoid fretting at the IP68 connector.",
+   "Acquisition defaults for wind work: 25.6 kS/s per channel, 320-line FFT floor, 0.5 Hz resolution for bearing tone bands, and envelope detection enabled on channels 1-2. Sample rates above 25.6 kS/s halve the 72-hour onboard buffer window, which matters when the tech is pulling data on a service visit rather than over the site link."
+  ]
+ },
+ {
+  "kind": "spec",
+  "title": "SPEC-USB-HCI-003 Rev D — USB-C Host Interface and Halvorsen Studio 7 Enumeration Requirements",
+  "paragraphs": [
+   "All instruments in the HX range terminate on a USB Type-C receptacle running USB 2.0 high-speed only. The port is configured as a UFP with 5.1 kΩ pull-downs on both CC lines and draws VBUS only; there is no PD negotiation, and cables without proper CC resistors will simply not enumerate. Rev D clarifies this because three resellers shipped C-to-A adapters that failed at the 500 mA limit.",
+   "The device presents as a composite: one CDC-ACM interface for the console stream and one vendor-specific interface used by Halvorsen Studio 7 for control and the auto-zero wizard trigger. Windows 10/11 pick the device up through the WCID descriptor without a separate installer; Linux uses the in-tree option driver and needs no extra package. Studio 7.0 and later require both interfaces to bind to the same physical device, which is why we do not split the console onto a second port.",
+   "Assigned VID/PID pairs are tracked in HW-REG-002 and must not be duplicated across product families, since customers script against them. Studio 7 startup time from enumeration to ready state is specified at under 1.8 s on a reference laptop; anything slower is a firmware regression, not a host issue, and gets filed against the Studio 7 board."
+  ]
+ },
+ {
+  "kind": "spec",
+  "title": "SPEC-API-V3-PAGE-009 — Halvorsen Cloud API v3: Pagination, Retry and Error-Envelope Conventions",
+  "paragraphs": [
+   "The Halvorsen Cloud API is REST over HTTPS at api.halvorsen.example/v3, with keys issued per organisation and scoped by the account team. v2 remains supported until the sunset date of 2026-06-30, after which v2 traffic is rejected at the edge rather than proxied.",
+   "Collection endpoints are cursor-paginated: limit defaults to 50, max 500, and the response carries a next_cursor field that is opaque and must be passed back verbatim. Cursors expire after 15 minutes. Every request must send an Idempotency-Key header on POSTs to /readings and /calibration-jobs; replays within 24 h return the original 201 response body rather than creating a duplicate record.",
+   "Errors always use the same envelope with code, message and details, and every response includes X-Request-Id for support tracing. Rate limiting is 600 requests per minute per organisation key with a burst of 100; throttled callers get 429 plus a Retry-After header in seconds, and clients are expected to back off rather than retry immediately. Firmware-version fields are reported as strings (for example 4.3.1) and must not be parsed as floats."
+  ]
+ },
+ {
+  "kind": "sales",
+  "title": "Nordic Marine & Wind Pipeline Review — Q1 2026 (sales ops, week 9)",
+  "paragraphs": [
+   "Pipeline for the marine/wind pod closes Q1 2026 at 41.3 MNOK weighted, up 6.8 MNOK from the Q4 read. Twelve live opportunities above 500 kNOK, and three of them are tendered through procurement portals where the spec sheet is effectively the only differentiator. Two deals (Bremnes Fjord Systems, NordSalt Offshore) slipped one gate each on customer budget calendars rather than on anything we control.",
+   "Østfold Wind phase 2 is the anchor. They took 160 HX-520 units into service during 2025 and their reliability team has now put the 31% reduction in unplanned gearbox downtime into their own board reporting. They are asking whether the same monitoring pattern can be extended to generator bearings, which points at HX-910 torque sensors plus HX-880 chassis for nacelle-side aggregation.",
+   "Owners: I. Bakkejord holds Østfold Wind, T. Sundve owns the two Norwegian OEM reseller motions, K. Rørvik covers the Danish tender wave. Bring the Bergen lab capacity sheet to the Thursday pod call — SE time is the constraint right now, not quote turnaround."
+  ]
+ },
+ {
+  "kind": "sales",
+  "title": "Deal Desk Guidance — Discount Bands and Quote Approval Limits (rev. 2026-04, effective 1 Nov 2026)",
+  "paragraphs": [
+   "Standard bands stay as written: up to 7% off list is within the rep's authority, 8–14% needs deal desk sign-off, and above 14% goes to the CRO with a documented competitive justification. Orders of 25+ HX-520 units or 10+ HX-880 chassis qualify for volume bands one step lower. Bench orders (HX-990) are excluded from hardware discounting; the lever there is the service plan.",
+   "List prices hold steady through 2027, so any quote promising a price increase at 2027 renewal will be rejected at second review. When a customer asks to lock 2027 pricing today, offer the 24-month price-hold clause instead — deal desk has pre-approved that template since March 2026.",
+   "Warranty defaults must be quoted exactly as they stand: three years on all instruments, five years on calibration benches. Anything longer than that is a service contract, not a warranty, and needs legal review before it goes in a quote. Payment terms beyond 45 days push the file to finance regardless of the discount level."
+  ]
+ },
+ {
+  "kind": "sales",
+  "title": "Battlecard — HX-520 in Condition Monitoring Tenders (v3, October 2026)",
+  "paragraphs": [
+   "Where we win: temperature stability and install time. Firmware 4.2 introduced dual-reference compensation, which took drift from 40 ppm/°C down to 18 ppm/°C, and current builds are on 4.3.1 released 2 October 2026. Competitor sheets still circulating in the Nordics quote single-reference drift figures taken from 2023-era hardware.",
+   "The deploy story that lands with maintenance managers is Østfold Wind: 160 units across two platforms, 31% less unplanned gearbox downtime inside eleven months. Field install is USB-C into the sensor, Halvorsen Studio 7 on the laptop, run the auto-zero wizard, and the node joins the existing network — no separate configuration machine per bay.",
+   "Known gaps to acknowledge rather than argue around: no ATEX-rated onboard variant for zone 1 mountings (we quote through the partner enclosure), and our spectral library is still shallower than the German incumbent's. Counter with data access — the Halvorsen Cloud API is REST over HTTPS, so their own reliability engineers can pull raw channels instead of waiting on our report templates.",
+   "Do not quote the drift improvement as a percentage. Say 40 ppm/°C down to 18 ppm/°C; marketing pulled two older decks that used the percentage framing after a customer challenge in March."
+  ]
+ },
+ {
+  "kind": "sales",
+  "title": "Bergen Lab — Customer Visit Slots, Weeks 14–32 2026 (internal booking sheet, rev. 8)",
+  "paragraphs": [
+   "The Bergen site opened with 1,200 m² of ISO 17025 calibration space and 14 technicians on the roster. Four bays are reserved for customer-facing demo runs; the remainder stay on production calibration work. We host eight customer visits per week, two per bench day, capped at six attendees including the customer's own staff.",
+   "Booking rules: the SE submits at least 15 working days out, and a visit is only confirmed once lab planning has locked the bench schedule. Pressure work (HX-600) and load cell work (HX-735) cannot share a bay the same morning because thermal settling needs the gap. HX-910 torque runs require a 48-hour fixture booking.",
+   "Weeks 20–26 are already 91% booked, driven by the wind segment and two OEM qualification visits from Denmark. If a customer needs earlier than week 18, route them to the Trondheim demo rig and note it on the opportunity record so SE travel can be charged back to the deal.",
+   "Nothing leaves the building from a customer visit without a signed visitor NDA at reception — lab staff will turn the group around if it is missing. Calibration certificates are issued by the lab, never by sales; do not promise same-day paperwork."
+  ]
+ },
+ {
+  "kind": "sales",
+  "title": "Attach Playbook — HX-990 Second-Year Service Plan and Bench Trade-In (v2, 12 May 2026)",
+  "paragraphs": [
+   "Every HX-990 quote now carries the free second-year service plan as a 0 NOK line item. It is a marketing allowance, not a discount, so it does not touch the deal desk discount bands and it does not reset the renewal clock. Attach rate was 34% in Q1 and is at 61% since we made it a default line in the CPQ template.",
+   "Talk track: the bench carries a five-year warranty against three years on instruments, and the second-year plan covers the mid-life check customers normally postpone until the first out-of-tolerance finding. Position it as protecting their ISO 17025 chain documentation for their own audits, which is what the quality manager actually cares about.",
+   "Trade-in motion: 2019–2021 benches return up to 8% credit against a new HX-990, contingent on the unit passing incoming inspection at Bergen. Do not quote the credit figure before the inspection is booked — logistics averages 12 days from dock to report.",
+   "Quoting traps: the free plan is tied to the bench serial number and cannot be transferred to another unit, and it lapses if the customer cancels within 60 days of delivery. Renewal after year two is at then-current plan pricing, which the customer should hear in meeting one rather than in month 22."
+  ]
+ },
+ {
+  "kind": "sales",
+  "title": "Account Handover Notes — Østfold Wind AS, Expansion Phase 2 (owner change, 6 January 2026)",
+  "paragraphs": [
+   "Østfold Wind moves from I. Bakkejord to P. Haugenstad effective 6 January 2026, with Bakkejord staying on as named contact for two further quarters. The account has 160 HX-520 units in service across two platforms, all inside the 3-year instrument warranty with service records logged in the CRM.",
+   "What is proven: their reliability group used the fleet to document a 31% cut in unplanned gearbox downtime, and that figure now sits in their internal KPI set. The practical consequence is that anything we propose must be measurable against the same baseline, so bring raw channel data rather than slide decks.",
+   "Open threads: a generator-bearing monitoring study (HX-910 plus HX-880 chassis — eight hot-swappable slots and the 72-hour battery pack suit the nacelle install), a Studio 7 refresher for four of their technicians, and a request for API documentation their in-house team can read without a call. Keys are issued per organization, so their IT contact needs to request one under the Østfold Wind org; never share a key across accounts.",
+   "Commercial posture: renewals have been quiet with no discount pressure, but procurement is testing whether phase 2 hardware can be folded into a single frame agreement. Deal desk has seen their draft. Keep pricing inside standard bands and let the frame term do the work."
+  ]
+ },
+ {
+  "kind": "hr-announcement",
+  "title": "Spring intake, Bergen calibration lab — starts Monday 9 March 2026",
+  "paragraphs": [
+   "The Bergen lab intake for spring 2026 runs from Monday 9 March to Friday 13 March. Fourteen new technicians land across metrology, mechanical prep and the calibration admin desk, which gives us the headcount to run two shifts on the 1,200 m² floor from week 12.",
+   "Buddy assignments are on the onboarding board: Silje Aarseth (metrology) takes the first six, Petter Fossum (mechanical prep) the next five, and Nasrin Haddad picks up the admin desk trio. Buddies get four hours of paid prep time in week 10 — book it through the normal shift portal, no extra sign-off from Tone needed.",
+   "Badges, lockers and ISO 17025 access cards are collected from Tone Berg at reception between 08:00 and 15:30 on day one. If your laptop or your HX-990 bench seat hasn't been assigned by Thursday, post in #it-bergen rather than waiting for the Friday digest."
+  ]
+ },
+ {
+  "kind": "hr-announcement",
+  "title": "Firmware 4.3.1 release weekend — comp time and stabilisation rota",
+  "paragraphs": [
+   "Firmware 4.3.1 went out on 2 October 2026 with the dual-reference compensation stack and the HX-880 hot-swap enumeration fix. Thanks to the eleven people who worked the Saturday; the release notes and the drift test log are in the firmware drive under rel/4.3.1.",
+   "Comp time from the release weekend is credited at 1.5x and expires 31 January 2027. Please enter it as \"Release weekend — 4.3.1\" in the shift portal by 15 October so the payroll cut-off in week 43 isn't held up.",
+   "The Sunday stabilisation rota runs 12–18 October: Øyvind Rasch is primary, Marte Nybakk is backup for Cloud API tickets. Escalate anything touching api/v3 key issuance to Petter Fossum immediately — don't hold it for the Monday standup."
+  ]
+ },
+ {
+  "kind": "hr-announcement",
+  "title": "Summer shutdown 2026 and service desk on-call roster (Trondheim)",
+  "paragraphs": [
+   "The Trondheim site closes for summer from Friday 17 July at 12:00 and reopens Monday 10 August 2026. Bergen keeps a skeleton crew of four — two metrology, one prep, one admin — on a compressed 10:00–16:00 pattern for the same period.",
+   "The service desk runs a two-person on-call roster through the shutdown: Kari Johanne Skoglund covers weeks 29–30, Øyvind Rasch covers weeks 31–32. On-call is paid at the ordinary weekend rate plus travel if you're called in; calls under 30 minutes are logged but not billed out.",
+   "Last outbound collection is Thursday 16 July at 15:00. The Østfold Wind warranty batch of 160 HX-520 units will be handled in the first week back — the standard 3-year instrument warranty still applies, so nothing is lost by the pause."
+  ]
+ },
+ {
+  "kind": "hr-announcement",
+  "title": "Halvorsen Studio 7 certification is mandatory for field support by 30 September 2026",
+  "paragraphs": [
+   "All application engineers and field support staff must hold current Studio 7 certification by 30 September 2026. The course covers USB-C device provisioning, the auto-zero wizard, and reading drift compensation data correctly on the HX-410 and HX-520.",
+   "There are two-day courses with 12 seats per run; six runs are scheduled across 17 August and 7 September, all at the Trondheim training room. Travel and hotel are booked through the usual supplier portal — book at least 14 days ahead or the seat goes to the waitlist.",
+   "If you already hold a trainer sign-off from Studio 6, you're exempt and can submit the short recert quiz instead. Anyone who misses both attempts is rebooked at cost to their own cost centre; questions to #field-enablement or to Ingrid Halvorsen Lien in HR."
+  ]
+ },
+ {
+  "kind": "hr-announcement",
+  "title": "Product Support and Metrology Services merge into Customer Delivery (effective 1 September 2026)",
+  "paragraphs": [
+   "From 1 September 2026, Product Support and Metrology Services combine into a single Customer Delivery unit managed by Kari Johanne Skoglund. Reporting lines for the 23 people affected move in the HR system on 7 September; there are no salary, grade or shift-pattern changes attached to the move.",
+   "The driver is workload, not restructuring. The Bergen expansion and the five-year warranty on the HX-990 benches mean calibration service tickets and instrument support tickets have been bouncing between two teams for most of the year, and our median first-response time is now 3.4 days.",
+   "Friday demos, overtime approval rules and the existing competency matrix all carry over unchanged. If your cost centre code changes in the system and you're not sure why, send it to the HRBP for your site before you raise a payroll ticket."
+  ]
+ },
+ {
+  "kind": "hr-announcement",
+  "title": "Welfare benefit open enrolment 2026/27 — window closes 24 November",
+  "paragraphs": [
+   "Open enrolment for the 2026/27 benefit year runs 3–24 November in the benefits portal. If you do nothing, your current selections roll over unchanged, including the extra holiday purchase if you have one active.",
+   "The options on the table are the private healthcare add-on for you and dependants, an extra 2% pension contribution with the employer matching 6% of up to 12G, and the transport card subsidy for Bergen and Trondheim sites. Changes take effect 1 December and apply until 30 November 2027.",
+   "Occupational health contacts are unchanged, and the welfare officer is still Nasrin Haddad — she does not share enrolment selections with line managers, and neither do we. Book a 20-minute slot if you want the pension numbers walked through before you commit."
+  ]
+ }
+]
