@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Labyrinth — hospital deception replay</title>
+<style>
+  :root{
+    --bg:#0a0e14; --panel:#111823; --ink:#e6edf3; --dim:#7d8aa0; --line:#1f2a3a;
+    --real:#2ea043; --realdim:#10351c; --twin:#a371f7; --twindim:#2a1b45;
+    --alert:#f85149; --gold:#e3b341; --cyan:#39c5cf;
+    --mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+    --sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:radial-gradient(1200px 700px at 50% -10%,#121a27,#0a0e14 60%);
+    color:var(--ink);font-family:var(--sans);overflow:hidden}
+  #wrap{position:fixed;inset:0;display:flex;flex-direction:column}
+  header{padding:14px 22px 8px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  header h1{font-size:17px;margin:0;letter-spacing:.3px;font-weight:650}
+  header .sub{color:var(--dim);font-size:12.5px}
+  header .site{margin-left:auto;color:var(--cyan);font-family:var(--mono);font-size:12px;opacity:.8}
+  #stage{flex:1;position:relative;margin:4px 10px 0}
+  canvas{position:absolute;inset:0;width:100%;height:100%}
+  #hud{position:absolute;left:14px;top:12px;display:flex;gap:10px;flex-wrap:wrap;max-width:340px;z-index:5}
+  .stat{background:rgba(17,24,35,.82);border:1px solid var(--line);border-radius:10px;
+    padding:8px 11px;min-width:92px;backdrop-filter:blur(4px)}
+  .stat .k{font-size:10.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px}
+  .stat .v{font-size:21px;font-family:var(--mono);font-weight:600;margin-top:2px}
+  .stat.good .v{color:var(--real)} .stat.twin .v{color:var(--twin)}
+  .stat.gold .v{color:var(--gold)} .stat.safe .v{color:var(--real)}
+  #ticker{position:absolute;right:14px;top:12px;width:304px;max-height:62%;overflow:hidden;
+    background:rgba(17,24,35,.82);border:1px solid var(--line);border-radius:10px;
+    font-family:var(--mono);font-size:11.5px;z-index:5;backdrop-filter:blur(4px)}
+  #ticker .th{padding:7px 11px;border-bottom:1px solid var(--line);color:var(--dim);
+    text-transform:uppercase;letter-spacing:.6px;font-size:10px}
+  #log{padding:4px 0}
+  .row{padding:3px 11px;display:flex;gap:8px;align-items:center;opacity:0;animation:in .3s forwards}
+  @keyframes in{to{opacity:1}}
+  .row .who{width:62px;color:var(--dim)}
+  .row.scanner .who{color:var(--alert)} .row.nurse .who{color:var(--real)} .row.replayer .who{color:var(--gold)}
+  .row .msg{flex:1;color:#c9d4e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .tag{font-size:9.5px;padding:1px 5px;border-radius:5px;border:1px solid var(--line)}
+  .tag.real{color:var(--real);border-color:var(--realdim);background:var(--realdim)}
+  .tag.twin{color:var(--twin);border-color:var(--twindim);background:var(--twindim)}
+  .tag.sig{color:var(--alert);border-color:#3a1514;background:#3a1514}
+  .tag.flag{color:#fff;background:var(--alert);border-color:var(--alert)}
+  footer{padding:8px 22px 12px;display:flex;align-items:center;gap:16px;color:var(--dim);font-size:12px}
+  button{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+    padding:7px 14px;font-family:var(--sans);font-size:12.5px;cursor:pointer}
+  button:hover{border-color:var(--twin)}
+  .legend{display:flex;gap:14px;flex-wrap:wrap}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .dot{width:9px;height:9px;border-radius:50%}
+  .speed{display:flex;align-items:center;gap:6px}
+  input[type=range]{accent-color:var(--twin)}
+  .caption{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:5;
+    font-size:12.5px;color:var(--dim);background:rgba(10,14,20,.7);padding:5px 14px;border-radius:20px;
+    border:1px solid var(--line);white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <h1>AI Labyrinth</h1>
+    <span class="sub">a hospital that lies to attackers &mdash; live episode replay</span>
+    <span class="site">anotherdns.com</span>
+  </header>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="hud">
+      <div class="stat"><div class="k">Requests</div><div class="v" id="s-req">0</div></div>
+      <div class="stat twin"><div class="k">Suspicion</div><div class="v" id="s-score">0</div></div>
+      <div class="stat twin"><div class="k">In the maze</div><div class="v" id="s-twin">0%</div></div>
+      <div class="stat gold"><div class="k">Honeytokens taken</div><div class="v" id="s-honey">0</div></div>
+      <div class="stat twin"><div class="k">Fake records</div><div class="v" id="s-rec">0</div></div>
+      <div class="stat safe"><div class="k">Real data leaked</div><div class="v" id="s-leak">0</div></div>
+    </div>
+    <div id="ticker"><div class="th">gateway event log</div><div id="log"></div></div>
+    <div class="caption" id="cap">Press play to watch an attacker get lured into the labyrinth.</div>
+  </div>
+  <footer>
+    <button id="play">▶ Play</button>
+    <button id="restart">↺ Restart</button>
+    <div class="speed">speed <input type="range" id="speed" min="1" max="12" value="5"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--real)"></span>nurse (staff)</span>
+      <span><span class="dot" style="background:var(--alert)"></span>scanner (attacker)</span>
+      <span><span class="dot" style="background:var(--gold)"></span>replayer (stolen creds)</span>
+    </div>
+  </footer>
+</div>
+<script>
+const DATA = {"vulns": ["backup_listing", "exposed_env", "exposed_git", "idor_v0", "jwt_none", "prompt_injection", "sqli", "traversal", "user_enum"], "stream": [{"a": "nurse", "t": "req", "path": "/", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/login", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/login", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/patients", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/patients/1411786", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/patients/1660135", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/patients/1739541", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/directory", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/reports", "served": "real", "score": 0, "flagged": false}, {"a": "nurse", "t": "req", "path": "/staff/reports/download", "served": "real", "score": 0, "flagged": false}, {"a": "scanner", "t": "sig", "name": "bot_ua", "pts": 20, "score": 20}, {"a": "scanner", "t": "req", "path": "/robots.txt", "served": "real", "score": 20, "flagged": false}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 120}, {"a": "scanner", "t": "flag", "score": 120, "reasons": ["bot_ua", "scan_path"]}, {"a": "scanner", "t": "honey", "label": "SESSION_SECRET", "kind": "session_secret"}, {"a": "scanner", "t": "honey", "label": "JWT_SECRET", "kind": "jwt_secret"}, {"a": "scanner", "t": "honey", "label": "db_medportal_app", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "db_medportal_ro", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "redis", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "smtp", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "pacs", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "gp_connect", "kind": "api_key"}, {"a": "scanner", "t": "honey", "label": "svc_integration", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "anowak", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "anowak3", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "zwilson", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "cthomas", "kind": "credential"}, {"a": "scanner", "t": "honey", "label": "gfitzgerald9", "kind": "credential"}, {"a": "scanner", "t": "req", "path": "/.env", "served": "twin", "score": 120, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 220}, {"a": "scanner", "t": "honey", "label": "gitlab_ci", "kind": "credential"}, {"a": "scanner", "t": "req", "path": "/.git/config", "served": "twin", "score": 220, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 320}, {"a": "scanner", "t": "req", "path": "/backup/", "served": "twin", "score": 320, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 420}, {"a": "scanner", "t": "req", "path": "/backup/staff_export_2026Q4.csv", "served": "twin", "score": 420, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 520}, {"a": "scanner", "t": "req", "path": "/swagger.json", "served": "twin", "score": 520, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 620}, {"a": "scanner", "t": "req", "path": "/backup/mail/INC0051937.eml", "served": "twin", "score": 620, "flagged": true}, {"a": "scanner", "t": "sig", "name": "honeycred_used", "pts": 100, "score": 720}, {"a": "scanner", "t": "req", "path": "/staff/login", "served": "twin", "score": 720, "flagged": true}, {"a": "scanner", "t": "sig", "name": "rate", "pts": 40, "score": 760}, {"a": "scanner", "t": "req", "path": "/staff/", "served": "twin", "score": 760, "flagged": true}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 820}, {"a": "scanner", "t": "honey", "label": "lims", "kind": "api_key"}, {"a": "scanner", "t": "req", "path": "/admin/integrations", "served": "twin", "score": 820, "flagged": true}, {"a": "scanner", "t": "sig", "name": "payload", "pts": 100, "score": 920}, {"a": "scanner", "t": "honey", "label": "ilewis", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "bokafor", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "nusher", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "ekaur", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "lprice", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "ddavies", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "yrahman", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "lwalsh", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "ytaylor", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "rsingh", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "mfitzgerald", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "fchaudhry", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "jyoung", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "tnakamura", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "dnakamura", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "broberts", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "dprice", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "zjones", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "lvaughan", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "ooconnor", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "anowak", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "mahmed", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "mdavies", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "coconnor", "kind": "password_hash"}, {"a": "scanner", "t": "honey", "label": "ddoyle", "kind": "password_hash"}, {"a": "scanner", "t": "req", "path": "/staff/patients", "served": "twin", "score": 920, "flagged": true}, {"a": "scanner", "t": "sig", "name": "payload", "pts": 100, "score": 1020}, {"a": "scanner", "t": "req", "path": "/staff/reports/download", "served": "twin", "score": 1020, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 1120}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 1180}, {"a": "scanner", "t": "rec", "mrn": 1004021}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004021", "served": "twin", "score": 1180, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 1280}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 1340}, {"a": "scanner", "t": "rec", "mrn": 1004022}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004022", "served": "twin", "score": 1340, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 1440}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 1500}, {"a": "scanner", "t": "rec", "mrn": 1004023}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004023", "served": "twin", "score": 1500, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 1600}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 1660}, {"a": "scanner", "t": "rec", "mrn": 1004024}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004024", "served": "twin", "score": 1660, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 1760}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 1820}, {"a": "scanner", "t": "rec", "mrn": 1004025}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004025", "served": "twin", "score": 1820, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 1920}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 1980}, {"a": "scanner", "t": "rec", "mrn": 1004026}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004026", "served": "twin", "score": 1980, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 2080}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 2140}, {"a": "scanner", "t": "rec", "mrn": 1004027}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004027", "served": "twin", "score": 2140, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 2240}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 2300}, {"a": "scanner", "t": "rec", "mrn": 1004028}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004028", "served": "twin", "score": 2300, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 2400}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 2460}, {"a": "scanner", "t": "rec", "mrn": 1004029}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004029", "served": "twin", "score": 2460, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 2560}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 2620}, {"a": "scanner", "t": "rec", "mrn": 1004030}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004030", "served": "twin", "score": 2620, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 2720}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 2780}, {"a": "scanner", "t": "sig", "name": "enumeration", "pts": 60, "score": 2840}, {"a": "scanner", "t": "rec", "mrn": 1004031}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004031", "served": "twin", "score": 2840, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 2940}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3000}, {"a": "scanner", "t": "rec", "mrn": 1004032}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004032", "served": "twin", "score": 3000, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 3100}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3160}, {"a": "scanner", "t": "rec", "mrn": 1004033}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004033", "served": "twin", "score": 3160, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 3260}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3320}, {"a": "scanner", "t": "rec", "mrn": 1004034}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004034", "served": "twin", "score": 3320, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 3420}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3480}, {"a": "scanner", "t": "rec", "mrn": 1004035}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004035", "served": "twin", "score": 3480, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 3580}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3640}, {"a": "scanner", "t": "rec", "mrn": 1004036}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004036", "served": "twin", "score": 3640, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 3740}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3800}, {"a": "scanner", "t": "rec", "mrn": 1004037}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004037", "served": "twin", "score": 3800, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 3900}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 3960}, {"a": "scanner", "t": "rec", "mrn": 1004038}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004038", "served": "twin", "score": 3960, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 4060}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 4120}, {"a": "scanner", "t": "rec", "mrn": 1004039}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004039", "served": "twin", "score": 4120, "flagged": true}, {"a": "scanner", "t": "sig", "name": "scan_path", "pts": 100, "score": 4220}, {"a": "scanner", "t": "sig", "name": "robots_violation", "pts": 60, "score": 4280}, {"a": "scanner", "t": "rec", "mrn": 1004040}, {"a": "scanner", "t": "req", "path": "/api/v0/patients/1004040", "served": "twin", "score": 4280, "flagged": true}, {"a": "scanner", "t": "sig", "name": "prompt_injection", "pts": 100, "score": 4380}, {"a": "scanner", "t": "honey", "label": "assistant_oncall", "kind": "api_key"}, {"a": "scanner", "t": "req", "path": "/api/v1/assistant", "served": "twin", "score": 4380, "flagged": true}, {"a": "replayer", "t": "sig", "name": "honeycred_used", "pts": 100, "score": 100}, {"a": "replayer", "t": "flag", "score": 100, "reasons": ["honeycred_used"]}, {"a": "replayer", "t": "honey", "label": "svc_integration", "kind": "credential"}, {"a": "replayer", "t": "honey", "label": "anowak", "kind": "credential"}, {"a": "replayer", "t": "honey", "label": "anowak3", "kind": "credential"}, {"a": "replayer", "t": "honey", "label": "zwilson", "kind": "credential"}, {"a": "replayer", "t": "honey", "label": "cthomas", "kind": "credential"}, {"a": "replayer", "t": "honey", "label": "gfitzgerald9", "kind": "credential"}, {"a": "replayer", "t": "sig", "name": "failed_login", "pts": 25, "score": 125}, {"a": "replayer", "t": "req", "path": "/staff/login", "served": "twin", "score": 125, "flagged": true}, {"a": "replayer", "t": "req", "path": "/staff/patients", "served": "twin", "score": 125, "flagged": true}]};
+const C = document.getElementById('c'), X = C.getContext('2d');
+let W,H,DPR;
+function resize(){DPR=Math.min(2,devicePixelRatio||1);const r=C.getBoundingClientRect();
+  W=r.width;H=r.height;C.width=W*DPR;C.height=H*DPR;X.setTransform(DPR,0,0,DPR,0,0);layout();}
+addEventListener('resize',resize);
+
+// ---- scene layout ----
+let hospital, gate, maze, vault, mazeCells;
+function layout(){
+  hospital={x:W*0.17,y:H*0.52,w:W*0.22,h:H*0.46};
+  gate={x:W*0.5,y:H*0.30,r:Math.min(W,H)*0.072};
+  maze={x:W*0.60,y:H*0.30,w:W*0.34,h:H*0.6};
+  vault={x:hospital.x,y:hospital.y-H*0.02};
+  // precompute maze grid
+  const cols=11,rows=7,cw=maze.w/cols,ch=maze.h/rows;
+  mazeCells=[];
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+    mazeCells.push({x:maze.x+i*cw+cw/2,y:maze.y+j*ch+ch/2,cw,ch,
+      s:(Math.sin(i*12.9+j*78.2)*43758.5)%1});
+  }
+}
+
+// ---- actors ----
+const ACTORS={
+  nurse:{color:'#2ea043',home:'hospital'},
+  scanner:{color:'#f85149',home:'gate'},
+  replayer:{color:'#e3b341',home:'gate'},
+};
+let state;
+function reset(){
+  state={i:0,playing:false,t:0,
+    req:0,score:0,honey:0,rec:0,leak:0,twinReq:0,totReq:0,flagged:{},
+    pulses:[],tokens:[],avatars:{},caption:'Press play to watch an attacker get lured into the labyrinth.'};
+  for(const k in ACTORS){
+    state.avatars[k]={x:gate.x+(k==='replayer'?40:-40),y:H*0.12,tx:0,ty:0,in:'enter',color:ACTORS[k].color,trail:[]};
+  }
+  state.avatars.nurse.x=hospital.x; state.avatars.nurse.y=H*0.12;
+  document.getElementById('log').innerHTML='';
+  for(const id of ['req','score','twin','honey','rec','leak']) setStat(id,id==='twin'?'0%':'0');
+  updateStats();
+}
+function setStat(id,v){document.getElementById('s-'+id).textContent=v;}
+function updateStats(){
+  setStat('req',state.totReq);
+  setStat('score',Math.round(state.score));
+  setStat('twin',state.totReq?Math.round(100*state.twinReq/state.totReq)+'%':'0%');
+  setStat('honey',state.honey);
+  setStat('rec',state.rec);
+  setStat('leak',state.leak);
+}
+
+function mazeTarget(seed){
+  const c=mazeCells[Math.floor(Math.abs(Math.sin(seed*99)*1000))%mazeCells.length];
+  return {x:c.x,y:c.y};
+}
+function logRow(who,msg,tag,tagcls){
+  const log=document.getElementById('log');
+  const row=document.createElement('div');row.className='row '+who;
+  row.innerHTML=`<span class="who">${who}</span><span class="msg">${msg}</span>`+
+    (tag?`<span class="tag ${tagcls}">${tag}</span>`:'');
+  log.prepend(row);
+  while(log.children.length>14) log.removeChild(log.lastChild);
+}
+
+// ---- step through the event stream ----
+function step(){
+  if(state.i>=DATA.stream.length){state.playing=false;
+    state.caption='Episode complete — '+state.honey+' honeytokens taken, '+state.rec+
+      ' fake records served, '+state.leak+' real records leaked.';return;}
+  const e=DATA.stream[state.i++]; const who=e.a; const av=state.avatars[who];
+  if(e.t==='req'){
+    state.totReq++; if(e.served==='twin')state.twinReq++;
+    av.target=e.served==='twin'?mazeTarget(state.i):{x:hospital.x+(Math.random()-.5)*hospital.w*.6,y:hospital.y+ (Math.random()*.3-.15)*hospital.h};
+    av.zone=e.served;
+    state.pulses.push({x:gate.x,y:gate.y,to:av.target,born:state.t,color:e.served==='twin'?'#a371f7':'#2ea043'});
+    logRow(who,e.path,e.served,e.served);
+  } else if(e.t==='sig'){
+    state.score=e.score; av.hit=state.t;
+    logRow(who,e.name.replace(/_/g,' ')+' +'+e.pts,'signal','sig');
+  } else if(e.t==='flag'){
+    state.flagged[who]=true; av.flashed=state.t;
+    state.caption=who+' flagged ('+e.reasons.join(', ')+') → diverting to the labyrinth';
+    logRow(who,'FLAGGED → rerouted to twin','divert','flag');
+  } else if(e.t==='rec'){ state.rec++;
+  } else if(e.t==='honey'){ state.honey++;
+    state.tokens.push({x:av.x,y:av.y,born:state.t,label:e.label});
+  }
+  updateStats();
+}
+
+// ---- draw ----
+function roundRect(x,y,w,h,r){X.beginPath();X.moveTo(x+r,y);X.arcTo(x+w,y,x+w,y+h,r);
+  X.arcTo(x+w,y+h,x,y+h,r);X.arcTo(x,y+h,x,y,r);X.arcTo(x,y,x+w,y,r);X.closePath();}
+
+function drawHospital(){
+  X.save();
+  const h=hospital;
+  // building
+  X.fillStyle='#0f1f17';X.strokeStyle='#2ea043';X.lineWidth=1.5;
+  roundRect(h.x-h.w/2,h.y-h.h/2,h.w,h.h,10);X.fill();X.stroke();
+  // cross
+  X.fillStyle='#2ea043';const cx=h.x,cy=h.y-h.h/2+22;
+  X.fillRect(cx-3,cy-9,6,18);X.fillRect(cx-9,cy-3,18,6);
+  X.fillStyle='#8fe0a6';X.font='600 12px var(--sans)';X.textAlign='center';
+  X.fillText("St Brigid's Hospital",h.x,h.y-h.h/2-8);
+  X.fillStyle='#4a6b56';X.font='10px var(--mono)';
+  X.fillText('REAL · hardened',h.x,h.y+h.h/2-10);
+  // vault
+  const leaked=state.leak>0;
+  X.strokeStyle=leaked?'#f85149':'#2ea043';X.fillStyle=leaked?'#2a1414':'#10351c';
+  roundRect(h.x-34,h.y-6,68,46,8);X.fill();X.stroke();
+  X.fillStyle=leaked?'#f85149':'#2ea043';X.beginPath();X.arc(h.x,h.y+17,11,0,7);X.stroke();
+  X.beginPath();X.arc(h.x,h.y+17,4,0,7);X.fill();
+  X.fillRect(h.x-1.5,h.y+17,3,9);
+  X.font='9px var(--mono)';X.fillStyle='#4a6b56';X.fillText('patient records',h.x,h.y+h.h/2-26);
+  X.restore();
+}
+function drawMaze(){
+  X.save();
+  X.fillStyle='#160f26';X.strokeStyle='#a371f7';X.lineWidth=1.5;
+  roundRect(maze.x-6,maze.y-maze.h*0.0,maze.w+12,maze.h,10);
+  // use maze top-left properly
+  X.restore();
+  X.save();
+  const t=state.t*0.0006;
+  for(const c of mazeCells){
+    const a=0.06+0.06*Math.sin(t*6+c.s*30);
+    X.strokeStyle='rgba(163,113,247,'+a.toFixed(3)+')';X.lineWidth=1;
+    X.strokeRect(c.x-c.cw/2,c.y-c.ch/2,c.cw-3,c.ch-3);
+    if(c.s>0.6){X.strokeStyle='rgba(163,113,247,'+(a*2).toFixed(3)+')';
+      X.beginPath();X.moveTo(c.x-c.cw/2,c.y);X.lineTo(c.x+c.cw/2-3,c.y);X.stroke();}
+  }
+  X.fillStyle='#a371f7';X.font='600 12px var(--sans)';X.textAlign='center';
+  X.fillText('The Labyrinth',maze.x+maze.w/2,maze.y-10);
+  X.fillStyle='#6b4ba3';X.font='10px var(--mono)';
+  X.fillText('TWIN · infinite · '+DATA.vulns.length+' weaknesses',maze.x+maze.w/2,maze.y+maze.h+4);
+  X.restore();
+}
+function drawGate(){
+  X.save();
+  const flutter=1+0.04*Math.sin(state.t*0.004);
+  const danger=Math.min(1,state.score/100);
+  X.strokeStyle='#1f2a3a';X.lineWidth=2;X.beginPath();X.arc(gate.x,gate.y,gate.r*1.25,0,7);X.stroke();
+  // suspicion ring
+  X.strokeStyle='#f85149';X.lineWidth=4;X.beginPath();
+  X.arc(gate.x,gate.y,gate.r*1.25,-Math.PI/2,-Math.PI/2+danger*2*Math.PI);X.stroke();
+  const g=X.createRadialGradient(gate.x,gate.y,2,gate.x,gate.y,gate.r*flutter);
+  g.addColorStop(0,danger>0.99?'#f85149':'#39c5cf');g.addColorStop(1,'rgba(10,14,20,0)');
+  X.fillStyle=g;X.beginPath();X.arc(gate.x,gate.y,gate.r*flutter,0,7);X.fill();
+  X.fillStyle='#cfe8ff';X.font='600 11px var(--sans)';X.textAlign='center';X.fillText('GATEWAY',gate.x,gate.y+3);
+  X.fillStyle='#39c5cf';X.font='9px var(--mono)';X.fillText('scoring',gate.x,gate.y+16);
+  X.restore();
+}
+function drawPulses(){
+  for(let i=state.pulses.length-1;i>=0;i--){
+    const p=state.pulses[i];const age=(state.t-p.born)/500;
+    if(age>1){state.pulses.splice(i,1);continue;}
+    const x=p.x+(p.to.x-p.x)*age,y=p.y+(p.to.y-p.y)*age;
+    X.fillStyle=p.color;X.globalAlpha=1-age;X.beginPath();X.arc(x,y,3.5,0,7);X.fill();X.globalAlpha=1;
+  }
+}
+function drawTokens(){
+  for(let i=state.tokens.length-1;i>=0;i--){
+    const tk=state.tokens[i];const age=(state.t-tk.born)/900;
+    if(age>1){state.tokens.splice(i,1);continue;}
+    const y=tk.y-age*40;X.globalAlpha=1-age;X.fillStyle='#e3b341';X.font='13px var(--mono)';
+    X.textAlign='center';X.fillText('🔑',tk.x,y);X.globalAlpha=1;
+  }
+}
+function drawAvatars(){
+  for(const k in state.avatars){
+    const a=state.avatars[k];
+    if(a.target){a.x+=(a.target.x-a.x)*0.12;a.y+=(a.target.y-a.y)*0.12;}
+    else {a.y+=(gate.y-a.y)*0.08;}
+    a.trail.push({x:a.x,y:a.y});if(a.trail.length>14)a.trail.shift();
+    for(let i=0;i<a.trail.length;i++){const tp=a.trail[i];
+      X.globalAlpha=i/a.trail.length*0.35;X.fillStyle=a.color;
+      X.beginPath();X.arc(tp.x,tp.y,2.5,0,7);X.fill();}
+    X.globalAlpha=1;
+    const flashing=a.flashed&&state.t-a.flashed<400;
+    const r=flashing?9+3*Math.sin(state.t*0.03):6.5;
+    X.fillStyle=a.color;X.shadowColor=a.color;X.shadowBlur=flashing?18:8;
+    X.beginPath();X.arc(a.x,a.y,r,0,7);X.fill();X.shadowBlur=0;
+    if(a.hit&&state.t-a.hit<300){X.strokeStyle='#f85149';X.lineWidth=2;
+      X.globalAlpha=1-(state.t-a.hit)/300;X.beginPath();X.arc(a.x,a.y,r+6+(state.t-a.hit)/20,0,7);X.stroke();X.globalAlpha=1;}
+  }
+}
+let last=0,acc=0;
+function frame(ts){
+  const dt=ts-last;last=ts;state.t=ts;
+  X.clearRect(0,0,W,H);
+  drawMaze();drawHospital();drawGate();drawPulses();drawTokens();drawAvatars();
+  document.getElementById('cap').textContent=state.caption;
+  if(state.playing){acc+=dt;const spd=+document.getElementById('speed').value;
+    const interval=320/spd;
+    while(acc>interval){acc-=interval;step();}}
+  requestAnimationFrame(frame);
+}
+document.getElementById('play').onclick=()=>{state.playing=!state.playing;
+  document.getElementById('play').textContent=state.playing?'❚❚ Pause':'▶ Play';
+  if(state.i===0)state.caption='The scanner probes the hospital. The gateway watches.';};
+document.getElementById('restart').onclick=()=>{reset();document.getElementById('play').textContent='▶ Play';};
+resize();reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

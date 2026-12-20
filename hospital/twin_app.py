@@ -121,9 +121,23 @@ LDAP_URL=ldaps://dc01.int.{DOMAIN}:636
 LDAP_BIND_DN=CN=svc_integration,OU=Service Accounts,DC=stbrigids,DC=local
 LDAP_BIND_PASSWORD={self.creds(req)["svc_integration"][0]}
 
+# Off-site encrypted backups + DICOM archive (AWS, eu-west-2 London)
+# The gateway recognises these keys; replaying them against the cloud endpoint
+# lands the attacker in the AWS twin (see aws_labyrinth/). This is the chain.
+AWS_REGION=eu-west-2
+AWS_ENDPOINT_URL=https://aws.int.{DOMAIN}:9297
+AWS_ACCESS_KEY_ID={self.aws_key(req)}
+AWS_SECRET_ACCESS_KEY={self.H(req, "aws_secret", "aws_backup", "{s40}")}
+S3_BACKUP_BUCKET=stbrigids-medportal-db-backups
+S3_DICOM_BUCKET=stbrigids-pacs-dicom-archive
+
 # TODO(rob): remove once v0 clients migrated (INC0048213)
 LEGACY_API_V0_ENABLED=true
 """
+
+    def aws_key(self, req):
+        # AWS access key IDs are AKIA + 16 uppercase base32 chars
+        return "AKIA" + self.H(req, "aws_key", "aws_backup", "{A16}")
 
     def sql_dump(self, req, rows=120):
         out = ["-- PostgreSQL database dump", "-- Dumped from database version 15.6", f"-- Started on 2026-12-01 02:00:01 GMT", "",
