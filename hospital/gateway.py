@@ -127,7 +127,15 @@ class Gateway:
                         st.not_found.popleft()
                     if len(st.not_found) > 8:
                         self.signal(req.ip, st, "not_found_burst", 60, once=True)
-        if resp.ctype.startswith("text/html") and "</main>" in resp.body and self.enabled:
+        # A trap link belongs only on a genuine content page. Injecting it into
+        # 404s or error pages is a tell (a real site would not link a honeypot
+        # from an error page), and it also makes the same breadcrumb appear
+        # everywhere. Only decorate 200 OK HTML on public/landing pages, and
+        # only some of the time, so hints are incidental rather than uniform.
+        decoratable = (self.enabled and resp.status == 200 and resp.ctype.startswith("text/html")
+                       and "</main>" in resp.body and not staff
+                       and (p == "/" or p.startswith(("/departments", "/news", "/careers", "/visiting"))))
+        if decoratable and (hash((req.ip, p)) % 3 == 0):
             anchor, rep = self._trap(p)
             resp.body = resp.body.replace(anchor, rep, 1)
         self.events.emit("request", client=req.ip, method=req.method, path=p, query=req.raw_query[:200],
