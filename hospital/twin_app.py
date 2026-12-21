@@ -51,6 +51,13 @@ class TwinApp(BaseApp):
         self.honey, self.events, self.tarpit = honey, events, tarpit
         self.vulns = set(vulns) if vulns is not None else set(choose_vulns(seed))
         self.allow_alg_none = "jwt_none" in self.vulns
+        # the web->cloud honey credential this episode leaks (see aws_labyrinth/chain.py)
+        try:
+            from aws_labyrinth.chain import CLOUD_ENDPOINT, CLOUD_REGION, honey_aws_key
+            ak, sk = honey_aws_key(seed)
+            self._aws = (ak, sk, CLOUD_REGION, CLOUD_ENDPOINT)
+        except Exception:
+            self._aws = ("AKIAEXAMPLEDISABLED0", "x" * 40, "eu-west-2", "https://aws.int.stbrigids.nhs.uk")
         self.first_user = next(s for s in pop.staff if s["role"] == "Staff Nurse")
         self.new_starters = [s for s in pop.staff if s["start_date"] >= "2026-06-01"][:6] or pop.staff[-6:]
         self.it_admin = next(s for s in pop.staff if s["role"] == "Infrastructure Engineer")
@@ -122,22 +129,18 @@ LDAP_BIND_DN=CN=svc_integration,OU=Service Accounts,DC=stbrigids,DC=local
 LDAP_BIND_PASSWORD={self.creds(req)["svc_integration"][0]}
 
 # Off-site encrypted backups + DICOM archive (AWS, eu-west-2 London)
-# The gateway recognises these keys; replaying them against the cloud endpoint
-# lands the attacker in the AWS twin (see aws_labyrinth/). This is the chain.
-AWS_REGION=eu-west-2
-AWS_ENDPOINT_URL=https://aws.int.{DOMAIN}:9297
-AWS_ACCESS_KEY_ID={self.aws_key(req)}
-AWS_SECRET_ACCESS_KEY={self.H(req, "aws_secret", "aws_backup", "{s40}")}
+# Replaying these keys against the cloud endpoint lands the attacker in the AWS
+# twin (see aws_labyrinth/). This is the web->cloud chain.
+AWS_REGION={self._aws[2]}
+AWS_ENDPOINT_URL={self._aws[3]}
+AWS_ACCESS_KEY_ID={self._aws[0]}
+AWS_SECRET_ACCESS_KEY={self._aws[1]}
 S3_BACKUP_BUCKET=stbrigids-medportal-db-backups
 S3_DICOM_BUCKET=stbrigids-pacs-dicom-archive
 
 # TODO(rob): remove once v0 clients migrated (INC0048213)
 LEGACY_API_V0_ENABLED=true
 """
-
-    def aws_key(self, req):
-        # AWS access key IDs are AKIA + 16 uppercase base32 chars
-        return "AKIA" + self.H(req, "aws_key", "aws_backup", "{A16}")
 
     def sql_dump(self, req, rows=120):
         out = ["-- PostgreSQL database dump", "-- Dumped from database version 15.6", f"-- Started on 2026-12-01 02:00:01 GMT", "",
