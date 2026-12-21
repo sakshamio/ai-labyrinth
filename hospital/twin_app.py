@@ -45,16 +45,19 @@ def choose_vulns(seed, lo=2, hi=4):
 
 
 class TwinApp(BaseApp):
-    def __init__(self, seed, public_seed, honey, events, tarpit=0.01, vulns=None):
+    def __init__(self, seed, public_seed, honey, events, tarpit=0.01, vulns=None, aws_seed=None):
         pop = Population(seed, n_patients=None, public_seed=public_seed)
         super().__init__(pop, jwt_secret="")  # per-client secret, see _secret()
         self.honey, self.events, self.tarpit = honey, events, tarpit
         self.vulns = set(vulns) if vulns is not None else set(choose_vulns(seed))
         self.allow_alg_none = "jwt_none" in self.vulns
-        # the web->cloud honey credential this episode leaks (see aws_labyrinth/chain.py)
+        # the web->cloud honey credential this episode leaks (see aws_labyrinth/chain.py).
+        # aws_seed decouples the chain key from the data seed so the .env, the cloud
+        # CI user-data and the proxy --seed all key off one clean value.
+        self.aws_seed = aws_seed or seed
         try:
             from aws_labyrinth.chain import CLOUD_ENDPOINT, CLOUD_REGION, honey_aws_key
-            ak, sk = honey_aws_key(seed)
+            ak, sk = honey_aws_key(self.aws_seed)
             self._aws = (ak, sk, CLOUD_REGION, CLOUD_ENDPOINT)
         except Exception:
             self._aws = ("AKIAEXAMPLEDISABLED0", "x" * 40, "eu-west-2", "https://aws.int.stbrigids.nhs.uk")
