@@ -91,9 +91,15 @@ class Router:
         except UnicodeDecodeError:
             return body
         acct = ACCOUNT.get(label, ACCOUNT["real"])
-        s = s.replace("000000000000", acct)
-        s = s.replace("arn:aws:iam::%s:user/emulator" % acct, "arn:aws:iam::%s:user/svc-ops-readonly" % acct)
+        # account id only where it IS the account (ARN segment, XML/JSON field),
+        # never a blind replace -- emulator resource ids embed long zero runs.
+        s = s.replace("::000000000000:", "::%s:" % acct)       # ARNs
+        s = s.replace(">000000000000<", ">%s<" % acct)         # XML <Account>/<ownerId>
+        s = s.replace('"000000000000"', '"%s"' % acct)         # JSON
+        s = s.replace("account=000000000000", "account=%s" % acct)
+        # emulator's built-in principal, in ARNs and bare XML names
         s = s.replace("user/emulator", "user/svc-ops-readonly")
+        s = s.replace(">emulator<", ">svc-ops-readonly<")
         s = s.replace(":assumed-role/emulator", ":assumed-role/OrgAdmin")
         # EMULATOR-prefixed 20-char key ids -> stable AKIA aliases
         for m in set(re.findall(r"\bEMULATOR[A-Za-z0-9]{12}\b", s)):
