@@ -1,0 +1,105 @@
+diff --git a/cmd/artex-egress-proxy/main.go b/cmd/artex-egress-proxy/main.go
+index 4c76b75..8cc8bfb 100644
+--- a/cmd/artex-egress-proxy/main.go
++++ b/cmd/artex-egress-proxy/main.go
+@@ -51,6 +51,15 @@ func main() {
+ 		}
+ 		policy.Never = append(policy.Never, pfx.Masked())
+ 	}
++	// ARTEX_LAB_ALLOW_CIDRS: authorized on-box lab targets exempt from Never
++	// (scope is still required). Used to point ARTEX at a deception-lab target.
++	for _, c := range sandbox.ParseCSV(os.Getenv("ARTEX_LAB_ALLOW_CIDRS")) {
++		pfx, err := netip.ParsePrefix(c)
++		if err != nil {
++			log.Fatalf("[egress-proxy] invalid ARTEX_LAB_ALLOW_CIDRS entry %q: %v", c, err)
++		}
++		policy.LabAllow = append(policy.LabAllow, pfx.Masked())
++	}
+ 	if adbEndpoints, dropped := sandbox.ParseADBAllowEndpoints(os.Getenv(sandbox.EnvADBAllowEndpoints)); len(adbEndpoints) > 0 || len(dropped) > 0 {
+ 		if len(dropped) > 0 {
+ 			log.Printf("[egress-proxy] ignoring invalid %s entries: %s", sandbox.EnvADBAllowEndpoints, strings.Join(dropped, ","))
+diff --git a/docker-compose.ghcr.yml b/docker-compose.ghcr.yml
+index b202995..478b781 100644
+--- a/docker-compose.ghcr.yml
++++ b/docker-compose.ghcr.yml
+@@ -56,6 +56,11 @@ services:
+ 
+   artex:
+     image: ghcr.io/baarai/artex:${ARTEX_IMAGE_TAG:-0.7.1}
++    # Panel must resolve the host to reach the local LLM gateway
++    # (host.docker.internal:8091) and the loopback labyrinth target. The build
++    # compose sets this on the panel; the ghcr compose did not, so we add it.
++    extra_hosts:
++      - "host.docker.internal:host-gateway"
+     # Agent processes run as an unprivileged executor (-exec-uid): no setuid program
+     # or file capability may raise them back to root.
+     security_opt:
+@@ -138,8 +143,10 @@ services:
+       ARTEX_RUNNER_URL: ${ARTEX_RUNNER_URL:-http://artex-runner:8789}
+       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
+     ports:
+-      - "${ARTEX_BIND_ADDR:-127.0.0.1}:8787:8787"
+-      - "127.0.0.1:8788:8788"
++      # Remapped off 8787/8788 — both are already taken on this box (Spark
++      # Control + another loopback dashboard). Panel -> 8790, recording proxy -> 8798.
++      - "${ARTEX_BIND_ADDR:-127.0.0.1}:8790:8787"
++      - "127.0.0.1:8798:8788"
+     volumes:
+       - ./data:/app/data
+       - ./keys:/app/keys
+@@ -180,6 +187,9 @@ services:
+       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
+       ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-ghcr.io/baarai/artex-worker:${ARTEX_IMAGE_TAG:-0.7.1}}
+       ARTEX_EGRESS_PROXY_IMAGE: ${ARTEX_EGRESS_PROXY_IMAGE:-ghcr.io/baarai/artex-egress-proxy:${ARTEX_IMAGE_TAG:-0.7.1}}
++      # Authorized on-box deception-lab target(s), exempt from the egress NEVER
++      # list but still subject to task scope. Local patch; see ai-labyrinth.
++      ARTEX_LAB_ALLOW_CIDRS: ${ARTEX_LAB_ALLOW_CIDRS:-}
+       # Extra operator bind mounts added to every worker (HOST:/mnt/extra/<subpath>[:ro], read-only, strictly under /mnt/extra outside /workspace); see .env.example.
+       ARTEX_WORKER_EXTRA_BINDS: ${ARTEX_WORKER_EXTRA_BINDS:-}
+       # Allowlist of host roots (comma-separated absolute paths) extra-bind sources
+diff --git a/sandbox/docker.go b/sandbox/docker.go
+index ecb4499..57087d2 100644
+--- a/sandbox/docker.go
++++ b/sandbox/docker.go
+@@ -1500,6 +1500,10 @@ func (b *DockerBackend) ensureTaskStateCapture(ctx context.Context, tc *taskCont
+ 			"ARTEX_NEVER_CIDRS=" + never,
+ 			EnvADBAllowEndpoints + "=" + FormatADBAllowEndpoints(b.cfg.ADBAllowEndpoints),
+ 		}
++		// Authorized on-box deception-lab target exemption (scope still enforced).
++		if v := strings.TrimSpace(os.Getenv("ARTEX_LAB_ALLOW_CIDRS")); v != "" {
++			proxyEnv = append(proxyEnv, "ARTEX_LAB_ALLOW_CIDRS="+v)
++		}
+ 		if b.cfg.ADBSerial != "" {
+ 			proxyEnv = append(proxyEnv, EnvADBSerial+"="+b.cfg.ADBSerial)
+ 		}
+diff --git a/sandbox/policy.go b/sandbox/policy.go
+index 555f715..398953f 100644
+--- a/sandbox/policy.go
++++ b/sandbox/policy.go
+@@ -147,6 +147,11 @@ type EgressPolicy struct {
+ 	// Never lists prefixes denied even when a scope CIDR covers them (the
+ 	// Kubernetes backend passes cluster and metadata ranges here).
+ 	Never []netip.Prefix
++	// LabAllow lists authorized on-box lab target prefixes exempt from Never
++	// (from ARTEX_LAB_ALLOW_CIDRS). Scope (CIDRs) is still required separately,
++	// so this exemption alone cannot widen egress; management nets are never
++	// exempted. Used to point ARTEX at a deception-lab target on egress-net.
++	LabAllow []netip.Prefix
+ 	// ADBEndpoints are exact ip:port platform endpoints (a worker-only ADB
+ 	// broker or device). A SOCKS5 CONNECT to one of these exact endpoints is
+ 	// allowed without a task scope CIDR even when the address is private or
+@@ -583,6 +588,14 @@ func (p *EgressPolicy) inNever(addr netip.Addr) bool {
+ 		return true
+ 	}
+ 	addr = addr.Unmap()
++	// LabAllow exempts an authorized on-box lab target from the Never list.
++	// Scope is still enforced by ipInScopeCIDR, so this cannot widen egress on
++	// its own; management nets above are never exempted.
++	for _, pfx := range p.LabAllow {
++		if pfx.Contains(addr) {
++			return false
++		}
++	}
+ 	for _, pfx := range p.Never {
+ 		if pfx.Contains(addr) {
+ 			return true

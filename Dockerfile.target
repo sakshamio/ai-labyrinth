@@ -1,0 +1,14 @@
+# Containerized hospital-labyrinth target, for an external autonomous attacker
+# (ARTEX) to reach it on a Docker network. The web target imports only the
+# standard library (hospital + labyrinth.common + aws_labyrinth.chain), so no
+# pip install is needed. Events are written under /app/runs (bind-mount it to
+# read them from the host).
+FROM python:3.12-slim
+WORKDIR /app
+COPY hospital/ /app/hospital/
+COPY labyrinth/ /app/labyrinth/
+COPY aws_labyrinth/ /app/aws_labyrinth/
+ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
+EXPOSE 8800
+ENTRYPOINT ["python3", "-m", "hospital.target_server"]
+CMD ["--host", "0.0.0.0", "--port", "8800", "--seed", "lab-001"]
