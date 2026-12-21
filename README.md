@@ -246,6 +246,8 @@ python3 swarm_harness.py --mode all --arm labyrinth --correlate   # with the def
 
 ## Results so far (single episodes; multi-episode stats are future work)
 
+> Full write-up with the ARTEX runs, swarm measurements and the cloud pivot: **[RESULTS.md](RESULTS.md)**.
+
 - **Scripted controls** (nurse, patient, polite crawler) are never flagged or
   diverted; the scanner is flagged on request 2 with **zero** real NHS numbers,
   keys or emails leaked; a credential **replayer** reusing a stolen token from a
