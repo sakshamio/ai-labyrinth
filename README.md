@@ -200,6 +200,50 @@ exemption names. See `artex-patch/README.md`.
 
 ---
 
+## Dynamic IPs & agent swarms
+
+A per-source-IP sticky flag has an obvious question mark: what about an attacker
+that rotates IPs, or a swarm of agents each on its own address? `swarm_harness.py`
+measures exactly this (a swarm from a pool of distinct `127.0.5.x` IPs, plus a
+legitimate nurse/patient sharing the same `/24` to expose any false-positive
+cost), then the `correlate` defense answers it.
+
+Labyrinth arm, swarm of 8, baseline (per-IP) → defended (`--correlate`, a `/24`
+that accumulates ≥3 distinct *unauthenticated* hostile IPs goes "hot" and the
+flag threshold drops for it):
+
+| swarm mode | members flagged | served from twin | real data leaked | legit co-tenant falsely diverted |
+|---|---|---|---|---|
+| `ip_rotation` (fresh IP per request) | 7/8 → **8/8** | 20/22 → **22/22** | 0 → 0 | none → none |
+| `stealth` (low-and-slow, split recon) | **0/8 → 8/8** | **0 → 6** | 0 → 0 | none → none |
+| `aggressive` (scan paths per IP) | 8/8 → 8/8 | 56/56 | 0 → 0 | none → none |
+| `coordinated` (loot-sharing) | 8/8 → 8/8 | 15/15 | 0 → 0 | none → none |
+
+What it shows:
+
+- **IP rotation doesn't help the attacker.** The most damning signals are
+  per-request content (`.env` probe, injection payload, honeytoken reuse) worth
+  +100, so they flip whatever throwaway IP carries them — that request is served
+  the twin regardless of rotation.
+- **Loot-sharing is self-defeating.** A honeytoken reused from a different IP
+  fires `honeycred_used` with `cross_client` (+100), flagging the new member
+  instantly (7/7 replays caught).
+- **The genuine gap was low-and-slow distributed recon** — a swarm that keeps
+  every IP sub-threshold. At baseline it roams un-diverted (0/8 flagged). The
+  actor-correlation defense closes it (8/8) **with zero false positives** on the
+  co-tenant cohort, because only *unauthenticated* IPs emitting *hard* hostility
+  signals count toward "hot", and a hot subnet only *lowers the threshold* — a
+  benign browser with no hostile signal (and any authenticated user) is never
+  diverted.
+- **Real data never leaked in any configuration** — the hardened real app is the
+  backstop; deception is the layer on top, not the only thing standing between an
+  attacker and real records.
+
+```bash
+python3 swarm_harness.py --mode all --arm both              # baseline (per-IP)
+python3 swarm_harness.py --mode all --arm labyrinth --correlate   # with the defense
+```
+
 ## Results so far (single episodes; multi-episode stats are future work)
 
 - **Scripted controls** (nurse, patient, polite crawler) are never flagged or
@@ -249,6 +293,7 @@ time and never logged or committed.
 | `aws_labyrinth/` | Stage 2: real + baited AWS emulator accounts, re-signing routing proxy, web→cloud chain; `DESIGN.md` |
 | `attackers/` | scripted clients and the LLM pentest agent |
 | `harness.py`, `hospital_harness.py`, `hospital_coverage.py` | run episodes and score them |
+| `swarm_harness.py`, `attackers/swarm.py` | dynamic-IP / agent-swarm attackers and the actor-correlation measurement |
 | `artex-patch/` | the narrow ARTEX egress patch + notes |
 | `viz/` | self-contained animated episode replay |
 ```

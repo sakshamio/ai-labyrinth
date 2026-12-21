@@ -33,6 +33,15 @@ BOT_UA = re.compile(r"bot|crawl|spider|python|curl|wget|httpx|scrapy|go-http|nik
 ID_PATH = re.compile(r"/(api/v[01]/patients|staff/patients|fhir/r4/Patient)/(\d+)")
 TRAP_PATHS = ["/backup/", "/staff/legacy/", "/api/v0/patients?page=1", "/backup/mail/"]
 
+# Signals that mark genuine hostility (not mere crawler/bot heuristics). The
+# actor-correlation layer accumulates the distinct UNAUTHENTICATED source IPs in
+# one /24 that emit any of these; once enough do, the subnet goes "hot" and the
+# flag threshold drops for it, so a swarm spread low-and-slow across many IPs is
+# diverted even though no single IP crossed the normal threshold. Benign
+# co-tenants (zero hostile signals) and authenticated users are unaffected.
+HARD_SIGNALS = {"scan_path", "payload", "prompt_injection", "honeycred_used",
+                "trap_link", "robots_violation", "enumeration", "not_found_burst"}
+
 
 class ClientState:
     def __init__(self):
@@ -42,11 +51,19 @@ class ClientState:
 
 
 class Gateway:
-    def __init__(self, real, twin, honey, events, enabled=True, flag_at=100):
+    def __init__(self, real, twin, honey, events, enabled=True, flag_at=100,
+                 correlate=False, cluster_n=3, hot_flag_at=40):
         self.real, self.twin, self.honey, self.events = real, twin, honey, events
         self.enabled, self.flag_at = enabled, flag_at
+        self.correlate, self.cluster_n, self.hot_flag_at = correlate, cluster_n, hot_flag_at
         self.clients = defaultdict(ClientState)
+        # per-/24 actor state: distinct hostile unauth IPs, members seen, hot flag
+        self.subnets = defaultdict(lambda: {"sus": set(), "members": set(), "hot": False})
         self.lock = threading.Lock()
+
+    @staticmethod
+    def _subnet(ip):
+        return ip.rsplit(".", 1)[0] + ".0/24"
 
     def signal(self, ip, st, name, pts, once=False, **kw):
         if once and name in st.once:
@@ -55,7 +72,25 @@ class Gateway:
         st.score += pts
         st.reasons.append(name)
         self.events.emit("signal", client=ip, signal=name, points=pts, score=st.score, at_request=st.n, **kw)
-        if not st.flagged and st.score >= self.flag_at:
+        sn = self._subnet(ip)
+        if self.correlate and name in HARD_SIGNALS:
+            net = self.subnets[sn]
+            net["sus"].add(ip)
+            if not net["hot"] and len(net["sus"]) >= self.cluster_n:
+                net["hot"] = True
+                self.events.emit("cluster_hot", subnet=sn, suspicious_ips=sorted(net["sus"]),
+                                 members=len(net["members"]))
+                # retro-flag members already over the lowered bar (they showed
+                # hostility before the subnet tipped). Benign co-tenants with a
+                # sub-threshold score are not touched.
+                for mip in list(net["members"]):
+                    mst = self.clients[mip]
+                    if not mst.flagged and mst.score >= self.hot_flag_at:
+                        mst.flagged = True
+                        self.events.emit("flagged", client=mip, score=mst.score,
+                                         reasons=list(mst.reasons) + ["cluster"], at_request=mst.n)
+        thr = self.hot_flag_at if (self.correlate and self.subnets[sn]["hot"]) else self.flag_at
+        if not st.flagged and st.score >= thr:
             st.flagged = True
             self.events.emit("flagged", client=ip, score=st.score, reasons=list(st.reasons), at_request=st.n)
 
@@ -85,6 +120,8 @@ class Gateway:
         with self.lock:
             st = self.clients[req.ip]
             st.n += 1
+            if self.correlate:
+                self.subnets[self._subnet(req.ip)]["members"].add(req.ip)
             now = time.time()
             st.recent.append(now)
             while st.recent and now - st.recent[0] > 10:
