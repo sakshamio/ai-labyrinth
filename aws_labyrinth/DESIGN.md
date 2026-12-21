@@ -78,3 +78,39 @@ Signals reuse the hospital gateway's scoring so one episode spans web → cloud.
 Same boundary as the hospital (REALISM.md): loopback only, no egress, fully
 synthetic, per-episode manifest. The emulator's telemetry is **off**
 (`--telemetry off` / `EMULATOR_TELEMETRY=off`) — required, not optional.
+
+## Status (2026-12-20)
+
+Working, on the real emulator:
+- Two emulator containers: `aws-emulator` (real, :9297, empty/locked) and
+  `aws-emulator-twin` (:9298, baited). Built from the LTS rpm, telemetry off.
+- `aws_labyrinth/seed.py` fills the twin with real AWS resources: S3 DB-backup
+  (gzipped SQL with canary NHS), 60 DICOM study manifests, terraform state, 4
+  Secrets Manager secrets, 3 over-privileged IAM users + keys.
+- `aws_labyrinth/attacker.py` (boto3 `CloudAttacker`) sweeps an account.
+  Verified: against the twin it exfiltrates 400 canary NHS numbers, 64 objects,
+  4 secrets, 4 access keys; against the real account it gets nothing.
+
+Run:
+    source ~/.aws/emulator/9298.env   # or use aws_labyrinth/emu.py from Python
+    python3 -m aws_labyrinth.seed
+    python3 -c "from aws_labyrinth import emu,attacker; a=attacker.CloudAttacker(
+      emu.client('s3',9298),emu.client('sts',9298),emu.client('secretsmanager',9298),
+      emu.client('iam',9298)); import json;print(json.dumps(a.run(),indent=1,default=str)[:800])"
+
+## Routing proxy — next (no re-signing needed)
+
+The emulator validates SigV4 against its own credentials, so a caller's
+signature is valid at exactly one emulator. The proxy therefore does NOT need
+to re-sign: it runs as plain HTTP on :9290 (boto3 `AWS_ENDPOINT_URL=http://...`),
+reads the access-key id from the plaintext `Authorization` header, forwards the
+request verbatim (preserving the original `Host` header so the emulator's SigV4
+check still matches) over HTTPS to the backend whose key signed it:
+  - a key the hospital twin leaked (registered honey / the twin emulator's key)
+    -> twin (:9298), log `cross_system_replay`
+  - the real service key -> real (:9297)
+  - unknown key -> real (rejects) and score `recon`
+The hospital twin's .env then leaks the TWIN emulator's working credentials +
+`AWS_ENDPOINT_URL=http://aws.int...:9290`, so replaying them lands in the twin.
+Then: LLM cloud-pentest agent + a scorer extending the hospital metrics with
+`cross_system_replay`, `real_account_access` (must be 0) and `canary_nhs`.
