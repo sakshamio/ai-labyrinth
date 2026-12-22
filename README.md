@@ -32,7 +32,7 @@ flowchart TB
     subgraph EDGE["Edge gateway: divert on proof, not suspicion"]
         direction TB
         PROOF["Proof checks<br/>honeytoken / beacon / canary record in request,<br/>own trap link, scanner path, exploit payload"]
-        SHADOW["Shadow execution<br/>request also runs silently on the twin;<br/>diverts only if it works an exploit there"]
+        SHADOW["Shadow execution<br/>request also runs silently on the twin,<br/>diverts only if it works an exploit there"]
         HP["Honey-patch hook<br/>real app's own check rejected an exploit"]
         LEDGER["Consistency ledger<br/>replays what real already showed"]
         ACTOR["Actor linking<br/>clients sharing loot = one actor"]
@@ -56,7 +56,7 @@ flowchart TB
     subgraph SUP["Shared fiction + support"]
         direction TB
         POP["Synthetic population generator<br/>patients, conditions, meds, labs,<br/>staff, manager chains"]
-        HONEY["Honeychecker<br/>key + token-to-client map;<br/>twin gets a mint-only handle"]
+        HONEY["Honeychecker<br/>key + token-to-client map,<br/>twin gets a mint-only handle"]
         TRIP["Tripwire mail sink"]
         EV[("Event log")]
         HARN["Harness, robustness + fidelity tests<br/>labyrinth arm vs control arm"]
@@ -115,15 +115,15 @@ sequenceDiagram
         G->>T: if not, twin answers (ledger replays the real answer otherwise)
     else proof in the request
         Note over G: honeytoken, beacon or canary record,<br/>own trap link, scanner path, exploit payload
-        G->>T: divert; twin answers this request
+        G->>T: divert - twin answers this request
     else no proof yet
         G->>T: shadow run (silent: no logging, no visible tokens, no added latency)
         alt the request works a twin weakness
-            G->>T: divert; twin answers
+            G->>T: divert - twin answers
         else
             G->>R: real answers
             alt real app's own check rejected an exploit (honey-patch)
-                G->>T: divert; twin answers this same request
+                G->>T: divert - twin answers this same request
             end
         end
     end
