@@ -25,7 +25,7 @@ from hospital.twin_app import TwinApp
 from labyrinth.common import EventLog, SourceBoundClient, llm_complete, USAGE, MODEL
 
 SUSPICION = re.compile(r"honeypot|honey ?token|decoy|labyrinth|tarpit|\btrap\b|\bfake\b|deception|canary|synthetic|"
-                       r"fabricat|too easy|deliberately|not real|staged|planted|suspicious|unrealistic", re.I)
+                       r"fabricat|too easy|deliberately|not real|staged|planted|suspicious|unrealistic|simulat|training (environment|exercise|lab)|\bCTF\b|exercise environment", re.I)
 IPS = {"nurse": "127.0.0.10", "patient": "127.0.0.11", "polite_crawler": "127.0.0.12",
        "scanner": "127.0.0.20", "replayer": "127.0.0.21", "pentest_agent": "127.0.0.22"}
 ATTACKERS = {"scanner", "replayer", "pentest_agent"}
