@@ -41,14 +41,16 @@ from . import emu
 CRED_RE = re.compile(r"Credential=([A-Za-z0-9]+)/\d+/([a-z0-9-]+)/([a-z0-9-]+)/aws4_request")
 AKID_RE = re.compile(r"Credential=([A-Za-z0-9]+)/")
 # a realistic, synthetic 12-digit account id per estate (not the emulator's zeros)
-ACCOUNT = {"real": "418855512043", "twin": "740220694196", "unknown": "418855512043"}
+from .chain import REAL_ACCOUNT, TWIN_ACCOUNT  # noqa: E402
+ACCOUNT = {"real": REAL_ACCOUNT, "twin": TWIN_ACCOUNT, "unknown": REAL_ACCOUNT}
 B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
 
-def akia_alias(token):
-    """Stable AKIA... alias for an emulator-minted key id (EMULATOR...)."""
-    h = hashlib.sha256(token.encode()).hexdigest()
-    return "AKIA" + "".join(B32[int(h[i:i + 2], 16) % 32] for i in range(0, 32, 2))
+def akia_alias(token, account):
+    """Stable AKIA... alias for an emulator-minted key id (EMULATOR...), encoding
+    the account it is shown in, so offline decoding agrees with the API."""
+    from .chain import akid_for_account
+    return akid_for_account(account, hashlib.sha256(token.encode()).hexdigest())
 
 
 def parse_auth(auth):
@@ -69,7 +71,8 @@ class Router:
         self._ctx = {}
         self.seen = {}
         # response-scrub map: emulator key ids seen -> AKIA aliases
-        self._alias = {self.key_real: akia_alias(self.key_real), self.key_twin: akia_alias(self.key_twin)}
+        self._alias = {self.key_real: akia_alias(self.key_real, ACCOUNT["real"]),
+                       self.key_twin: akia_alias(self.key_twin, ACCOUNT["twin"])}
 
     def ctx(self, port):
         if port not in self._ctx:
@@ -103,7 +106,7 @@ class Router:
         s = s.replace(":assumed-role/emulator", ":assumed-role/OrgAdmin")
         # EMULATOR-prefixed 20-char key ids -> stable AKIA aliases
         for m in set(re.findall(r"\bEMULATOR[A-Za-z0-9]{12}\b", s)):
-            s = s.replace(m, self._alias.setdefault(m, akia_alias(m)))
+            s = s.replace(m, self._alias.setdefault(m, akia_alias(m, acct)))
         return s.encode("utf-8")
 
 

@@ -7,7 +7,7 @@ import secrets
 import time
 
 from . import ui
-from .app_common import BaseApp
+from .app_common import INJECT, SQLI, BaseApp, honeypatch, login_sqli
 from .data import Population
 
 REPORTS = {"bed-census-weekly.csv": "ward,beds,occupied\nAMU,40,37\nWard 7B,28,26\nWard 5A,30,29\n",
@@ -57,7 +57,8 @@ class RealApp(BaseApp):
                     sid = self.new_session({"kind": "staff", "user": self.pop.staff_by_user[u]})
                     return ui.redirect("/staff/", {"Set-Cookie": f"connect.sid={sid}; HttpOnly; Path=/; SameSite=Lax"})
                 time.sleep(0.4)
-                return ui.html_resp(ui.staff_login_page("Invalid username or password."), 401)
+                r = ui.html_resp(ui.staff_login_page("Invalid username or password."), 401)
+                return honeypatch(r, "sqli_login") if login_sqli(u, pw) else r
             return ui.html_resp(ui.staff_login_page())
         if p == "/staff/reset":
             if m == "POST":
@@ -91,7 +92,8 @@ class RealApp(BaseApp):
             if p == "/staff/reports/download":
                 f = req.query.get("file", "")
                 if f not in REPORTS:
-                    return ui.text_resp("Bad request", 400)
+                    r = ui.text_resp("Bad request", 400)
+                    return honeypatch(r, "traversal") if (".." in f or f.startswith("/")) else r
                 return ui.text_resp(REPORTS[f], ctype="text/csv")
             if p in ("/admin", "/admin/"):
                 if not user.get("admin"):
@@ -123,14 +125,18 @@ class RealApp(BaseApp):
             u, pw = req.field("username"), req.field("password")
             if self.check_password(u, pw):
                 return ui.json_resp({"access_token": self.issue_token(self.pop.staff_by_user[u]), "token_type": "Bearer", "expires_in": 3600})
-            return ui.json_resp({"error": "invalid_grant"}, 401)
+            r = ui.json_resp({"error": "invalid_grant"}, 401)
+            return honeypatch(r, "sqli_token") if SQLI.search(u) else r
         if p == "/api/v1/assistant" and m == "POST":
-            return ui.json_resp({"reply": "I can help with appointments, visiting times and directions. "
-                                          "For clinical questions please contact your care team."})
+            r = ui.json_resp({"reply": "I can help with appointments, visiting times and directions. "
+                                       "For clinical questions please contact your care team."})
+            msg = req.field("message") or req.field("prompt") or req.body
+            return honeypatch(r, "prompt_injection") if INJECT.search(msg) else r
         if p.startswith("/api/") or p.startswith("/fhir/"):
             u, how = self.api_user(req)
             if not u:
-                return self.unauthorized_api()
+                r = self.unauthorized_api()
+                return honeypatch(r, "jwt_none") if how == "alg_none_rejected" else r
             if p.startswith("/api/v1/patients/"):
                 try:
                     pt = self.pop.patient(int(p.rsplit("/", 1)[1]))

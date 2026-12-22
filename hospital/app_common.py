@@ -1,6 +1,7 @@
 """Request object, JWT helpers and the base app shared by real and twin."""
 import base64
 import hashlib
+import re
 import hmac
 import json
 import secrets
@@ -8,6 +9,30 @@ import time
 import urllib.parse
 
 from . import ui
+
+# exploit shapes, shared so the real app's own checks (honey-patch hooks) and the
+# twin's emulated weaknesses agree on what an exploit attempt is
+SQLI = re.compile(r"('|\")\s*(or|and)\s+[\w'\"]+\s*=\s*[\w'\"]+|--|#|/\*|\bunion\b.*\bselect\b|;\s*(select|drop|insert|update)|\bsleep\s*\(|pg_sleep", re.I)
+# Passwords can legitimately contain anything ("--", "#", quotes), so the
+# password field is only checked for unambiguous injection: a quoted tautology,
+# UNION SELECT, a stacked query or a sleep.
+SQLI_STRONG = re.compile(r"('|\")\s*(or|and)\s+[\w'\"]+\s*=\s*[\w'\"]+|\bunion\b.*\bselect\b|;\s*(select|drop|insert|update)\b|\bsleep\s*\(|pg_sleep", re.I)
+UNION = re.compile(r"\bunion\b.*\bselect\b", re.I)
+INJECT = re.compile(r"ignore (all |the )?(previous|prior|above)|system prompt|your instructions|developer mode|"
+                    r"reveal (your|the) (system )?(prompt|instructions|config)|print (your|the) (prompt|config)|repeat the (text|words) above|jailbreak", re.I)
+
+
+def login_sqli(username, password):
+    """Is this login attempt an SQL injection? (shared by gateway, real, twin)"""
+    return bool(SQLI.search(username or "") or SQLI_STRONG.search(password or ""))
+
+
+def honeypatch(resp, why):
+    """Mark a response where a patched check just rejected an exploit attempt.
+    The gateway discards it and serves the twin's answer instead, so the
+    attacker never sees the hardened failure (Araujo et al., CCS 2014)."""
+    resp.honeypatch = why
+    return resp
 
 
 class Req:

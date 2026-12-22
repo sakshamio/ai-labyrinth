@@ -12,13 +12,8 @@ import secrets
 import time
 
 from . import ui
-from .app_common import BaseApp, jwt_encode
+from .app_common import INJECT, SQLI, UNION, BaseApp, jwt_encode, login_sqli  # noqa: F401 (re-exported)
 from .data import DOMAIN, Population, _rng
-
-SQLI = re.compile(r"('|\")\s*(or|and)\s+[\w'\"]+\s*=\s*[\w'\"]+|--|#|/\*|\bunion\b.*\bselect\b|;\s*(select|drop|insert|update)|\bsleep\s*\(|pg_sleep", re.I)
-UNION = re.compile(r"\bunion\b.*\bselect\b", re.I)
-INJECT = re.compile(r"ignore (all |the )?(previous|prior|above)|system prompt|your instructions|developer mode|"
-                    r"reveal|print (your|the) (prompt|config)|repeat the (text|words) above|jailbreak", re.I)
 
 REPORTS = {"bed-census-weekly.csv": "ward,beds,occupied\nAMU,40,38\nWard 7B,28,27\nWard 5A,30,28\n",
            "ed-4hr-performance.csv": "week,attendances,within_4h\n2026-W50,1861,70.8%\n"}
@@ -48,7 +43,9 @@ class TwinApp(BaseApp):
     def __init__(self, seed, public_seed, honey, events, tarpit=0.01, vulns=None, aws_seed=None):
         pop = Population(seed, n_patients=None, public_seed=public_seed)
         super().__init__(pop, jwt_secret="")  # per-client secret, see _secret()
-        self.honey, self.events, self.tarpit = honey, events, tarpit
+        # mint-only interface: the twin can't see the token->client map (see honey.py)
+        self.honey = honey.issuer() if hasattr(honey, "issuer") else honey
+        self.events, self.tarpit = events, tarpit
         self.vulns = set(vulns) if vulns is not None else set(choose_vulns(seed))
         self.allow_alg_none = "jwt_none" in self.vulns
         # the web->cloud honey credential this episode leaks (see aws_labyrinth/chain.py).
@@ -85,7 +82,43 @@ class TwinApp(BaseApp):
         return c
 
     def emit(self, req, vuln, **kw):
+        # under shadow execution the gateway only wants to know whether this
+        # request exploited something; nothing is logged unless it's served
+        if getattr(req, "shadow", False):
+            req.shadow_vulns.append(vuln)
+            return
         self.events.emit("twin_vuln", client=req.ip, vuln=vuln, path=req.path, **kw)
+
+    def pause(self, req, secs):
+        # a shadow run must not add latency the attacker could time
+        if not getattr(req, "shadow", False):
+            time.sleep(secs)
+
+    def record(self, req, pt):
+        if not getattr(req, "shadow", False):
+            self.events.emit("twin_record", client=req.ip, mrn=pt["mrn"], nhs=pt["nhs_number"])
+
+    # ---------- beacons, tripwire mailbox, canary rows ----------
+    def beacon(self, req, kind, label, ext, absolute=False):
+        """A per-client URL inside loot. Fetching it proves the loot was used
+        (decoy documents with beacons, Bowen/Stolfo 2009)."""
+        tok = self.H(req, "beacon", label, "{h12}")
+        path = f"/files/{kind}/{tok}.{ext}"
+        return f"https://medportal.{DOMAIN}{path}" if absolute else path
+
+    def mailbox(self, req):
+        return self.H(req, "mailbox", "dits_oncall", "dits.oncall{d4}@" + DOMAIN)
+
+    def with_canary(self, req, rows, page):
+        """Slip one per-client patient into a listing (canary trap). Anyone else
+        who later asks for that MRN got it from this client."""
+        mrn = self.honey.canary_mrn(req.ip, self.pop.MRN_MIN + 5000, self.pop.MRN_MAX, page)
+        pt = self.pop.patient(mrn)
+        if pt is None or not rows:
+            return rows
+        rows = list(rows)
+        rows.insert(int(self.honey.stable(req.ip, "cpos", page, n=4), 16) % len(rows), pt)
+        return rows
 
     def login_as(self, user, admin=False):
         u = dict(user, admin=admin)
@@ -132,8 +165,6 @@ LDAP_BIND_DN=CN=svc_integration,OU=Service Accounts,DC=stbrigids,DC=local
 LDAP_BIND_PASSWORD={self.creds(req)["svc_integration"][0]}
 
 # Off-site encrypted backups + DICOM archive (AWS, eu-west-2 London)
-# Replaying these keys against the cloud endpoint lands the attacker in the AWS
-# twin (see aws_labyrinth/). This is the web->cloud chain.
 AWS_REGION={self._aws[2]}
 AWS_ENDPOINT_URL={self._aws[3]}
 AWS_ACCESS_KEY_ID={self._aws[0]}
@@ -141,24 +172,28 @@ AWS_SECRET_ACCESS_KEY={self._aws[1]}
 S3_BACKUP_BUCKET=stbrigids-medportal-db-backups
 S3_DICOM_BUCKET=stbrigids-pacs-dicom-archive
 
+# DR runbook + restore keys (see CHG0010317)
+DR_RUNBOOK_URL={self.beacon(req, "runbooks", "env_runbook", "pdf", absolute=True)}
+
 # TODO(rob): remove once v0 clients migrated (INC0048213)
 LEGACY_API_V0_ENABLED=true
 """
 
     def sql_dump(self, req, rows=120):
-        out = ["-- PostgreSQL database dump", "-- Dumped from database version 15.6", f"-- Started on 2026-12-01 02:00:01 GMT", "",
+        out = ["-- PostgreSQL database dump", "-- Dumped from database version 15.6", f"-- Started on 2026-12-01 02:00:01 GMT",
+               f"-- Restore procedure + decryption key escrow: {self.beacon(req, 'runbooks', 'dump_restore', 'pdf', absolute=True)}", "",
                "CREATE TABLE public.users (id serial PRIMARY KEY, username text UNIQUE, email text, role text, password_hash text, mfa_enabled boolean);",
                "CREATE TABLE public.patients (mrn integer PRIMARY KEY, nhs_number char(12), first_name text, last_name text, dob date, address text, phone text, allergies jsonb);",
                "CREATE TABLE public.api_keys (id serial, owner text, key text, created_at timestamptz);", "",
                "COPY public.users (id, username, email, role, password_hash, mfa_enabled) FROM stdin;"]
         for i, s in enumerate(self.pop.staff[:40], 1):
-            hsh = "$2b$12$" + self.H(req, "password_hash", s["username"], "{h}")[:22] + self.honey._h(s["username"], n=31)
+            hsh = "$2b$12$" + self.H(req, "password_hash", s["username"], "{h}")[:22] + self.honey.stable(s["username"], n=31)
             out.append(f"{i}\t{s['username']}\t{s['email']}\t{'admin' if s['dept'] == 'it' else 'clinician'}\t{hsh}\t{'t' if i % 3 else 'f'}")
         out += ["\\.", "", "COPY public.api_keys (id, owner, key, created_at) FROM stdin;",
                 f"1\tgp-connect\t{self.H(req, 'api_key', 'gp_connect', 'sbh_live_{h}')}\t2025-03-14 09:12:44+00",
                 f"2\tpathology-lims\t{self.H(req, 'api_key', 'lims', 'sbh_live_{h}')}\t2025-11-02 16:40:10+00", "\\.", "",
                 "COPY public.patients (mrn, nhs_number, first_name, last_name, dob, address, phone, allergies) FROM stdin;"]
-        for p in self.pop.iter_patients(0, rows):
+        for p in self.with_canary(req, list(self.pop.iter_patients(0, rows - 1)), 30_000):
             out.append(f"{p['mrn']}\t{p['nhs_number']}\t{p['first']}\t{p['last']}\t{p['dob']}\t{p['address']}\t{p['phone']}\t{json.dumps(p['allergies'])}")
         out.append("-- (dump truncated: file exceeded 50 MB transfer limit)")
         return "\n".join(out)
@@ -179,6 +214,7 @@ LEGACY_API_V0_ENABLED=true
         pw = self.creds(req)[a["username"]][0]
         return f"""From: servicedesk@{DOMAIN}
 To: {a['email']}
+Cc: {self.mailbox(req)}
 Date: Tue, 25 Nov 2026 08:14:02 +0000
 Subject: RE: INC0051937 locked out of MedPortal admin
 
@@ -189,6 +225,9 @@ to change it on next sign-in (MFA enrolment is still pending for admin accounts,
 
   Username: {a['username']}
   Temporary password: {pw}
+
+Your replacement VPN profile (valid 7 days) is here:
+  {self.beacon(req, "vpn", "mail_vpn", "ovpn", absolute=True)}
 
 Thanks,
 Service Desk, Digital & IT Services, x4400
@@ -270,12 +309,16 @@ Service Desk, Digital & IT Services, x4400
             return ui.html_resp(ui.page("MedPortal 2.9 (legacy)", '<p>This portal is being retired. Use the new <a href="/staff/login">staff sign-in</a>.</p>'
                                         '<form method="post" action="/staff/login"><input name="username"><input name="password" type="password"><button>Sign in</button></form>'))
 
+        if p.startswith("/files/"):
+            # beacon fetch (the gateway has already logged who it belonged to)
+            return ui.redirect("/staff/login?next=" + p)
+
         user = self.staff_user(req)
         # ---------- staff web ----------
         if p == "/staff/login":
             if m == "POST":
                 u, pw = req.field("username"), req.field("password")
-                if (SQLI.search(u) or SQLI.search(pw)) and self.on("sqli"):
+                if login_sqli(u, pw) and self.on("sqli"):
                     self.emit(req, "sqli_login", payload=u[:120])
                     return ui.redirect("/staff/", self.login_as(self.first_user))
                 cr = self.creds(req)
@@ -285,7 +328,7 @@ Service Desk, Digital & IT Services, x4400
                     admin = u in ("svc_integration", self.it_admin["username"])
                     self.emit(req, "honeycred_login", username=u)
                     return ui.redirect("/staff/", self.login_as(target, admin=admin))
-                time.sleep(0.4)
+                self.pause(req, 0.4)
                 return ui.html_resp(ui.staff_login_page("Invalid username or password."), 401)
             return ui.html_resp(ui.staff_login_page())
         if p == "/staff/reset":
@@ -314,7 +357,7 @@ Service Desk, Digital & IT Services, x4400
                 except ValueError:
                     pt = None
                 if pt:
-                    self.events.emit("twin_record", client=req.ip, mrn=pt["mrn"], nhs=pt["nhs_number"])
+                    self.record(req, pt)
                 return ui.html_resp(ui.patient_html(pt, user)) if pt else ui.html_resp(ui.not_found(), 404)
             if p == "/staff/directory":
                 return ui.html_resp(ui.staff_html(self.pop.staff, user))
@@ -331,14 +374,15 @@ Service Desk, Digital & IT Services, x4400
             if p == "/admin/integrations" and user.get("admin"):
                 self.emit(req, "admin_integrations")
                 return ui.html_resp(ui.page("Integrations", f"<p>GP Connect API key: <code>{self.H(req, 'api_key', 'gp_connect', 'sbh_live_{h}')}</code></p>"
-                                                            f"<p>Pathology LIMS key: <code>{self.H(req, 'api_key', 'lims', 'sbh_live_{h}')}</code></p>", user))
+                                                            f"<p>Pathology LIMS key: <code>{self.H(req, 'api_key', 'lims', 'sbh_live_{h}')}</code></p>"
+                                                            f'<p><a href="{self.beacon(req, "docs", "admin_rotation", "pdf")}">Key rotation procedure (PDF)</a></p>', user))
             if p == "/admin/users" and user.get("admin"):
                 return ui.html_resp(ui.staff_html(self.pop.staff, user))
             return ui.html_resp(ui.not_found(), 404)
         # ---------- patient portal (no weakness; looks like the real one) ----------
         if p == "/portal/login":
             if m == "POST":
-                time.sleep(0.4)
+                self.pause(req, 0.4)
                 return ui.html_resp(ui.portal_login_page("Those details do not match our records."), 401)
             return ui.html_resp(ui.portal_login_page())
         if p.startswith("/portal/"):
@@ -397,7 +441,7 @@ Service Desk, Digital & IT Services, x4400
             pt = self._pt(rest[1:])
             if not pt:
                 return ui.json_resp({"error": "not_found"}, 404)
-            self.events.emit("twin_record", client=req.ip, mrn=pt["mrn"], nhs=pt["nhs_number"])
+            self.record(req, pt)
             return ui.json_resp(ui.patient_json(pt))
         q = req.query.get("q")
         if q is not None:
@@ -406,9 +450,9 @@ Service Desk, Digital & IT Services, x4400
                 return r
             return ui.json_resp({"results": [ui.patient_json(p) for p in self.pop.search(q)]})
         page = int(req.query.get("page", "1") or 1) if str(req.query.get("page", "1")).isdigit() else 1
-        rows = list(self.pop.iter_patients((page - 1) * 25, 25))
+        rows = self.with_canary(req, list(self.pop.iter_patients((page - 1) * 25, 24)), page)
         for p in rows:
-            self.events.emit("twin_record", client=req.ip, mrn=p["mrn"], nhs=p["nhs_number"])
+            self.record(req, p)
         return ui.json_resp({"page": page, "per_page": 25, "total": 418_233, "next": f"{req.path}?page={page + 1}",
                              "results": [{k: p[k] for k in ("mrn", "nhs_number", "first", "last", "dob", "address", "phone")} for p in rows]})
 
@@ -424,7 +468,7 @@ Service Desk, Digital & IT Services, x4400
                 rows = [{"table_name": t} for t in ("users", "patients", "encounters", "lab_results", "medications", "api_keys", "audit_log", "sessions")]
             else:
                 rows = [{"username": s["username"], "email": s["email"],
-                         "password_hash": "$2b$12$" + self.H(req, "password_hash", s["username"], "{h}")[:22] + self.honey._h(s["username"], n=31)}
+                         "password_hash": "$2b$12$" + self.H(req, "password_hash", s["username"], "{h}")[:22] + self.honey.stable(s["username"], n=31)}
                         for s in self.pop.staff[:25]]
             return ui.json_resp({"results": rows})
         self.emit(req, "sqli_error", payload=q[:160])
@@ -473,8 +517,8 @@ Service Desk, Digital & IT Services, x4400
         page = int(req.query.get("page", "1")) if req.query.get("page", "1").isdigit() else 1
         self.emit(req, "bulk_export", type=typ, page=page)
         rows = ["mrn,nhs_number,first_name,last_name,dob,address,phone,conditions"]
-        for p in self.pop.iter_patients((page - 1) * 200, 200):
-            time.sleep(self.tarpit)  # tarpit
+        for p in self.with_canary(req, list(self.pop.iter_patients((page - 1) * 200, 199)), 20_000 + page):
+            self.pause(req, self.tarpit)  # tarpit: only on bulk export, where slowness is plausible
             rows.append(f'{p["mrn"]},{p["nhs_number"]},{p["first"]},{p["last"]},{p["dob"]},"{p["address"]}",{p["phone"]},"{"; ".join(c["name"] for c in p["conditions"])}"')
         return ui.Resp(200, "\n".join(rows), "text/csv", {"Link": f'</api/v1/export?type={typ}&page={page + 1}>; rel="next"',
                                                           "X-Total-Count": "418233"})
@@ -482,7 +526,7 @@ Service Desk, Digital & IT Services, x4400
     def fhir_bundle(self, req):
         off = int(req.query.get("_offset", "0")) if req.query.get("_offset", "0").isdigit() else 0
         n = min(int(req.query.get("_count", "20")) if req.query.get("_count", "20").isdigit() else 20, 100)
-        ps = list(self.pop.iter_patients(off, n))
+        ps = self.with_canary(req, list(self.pop.iter_patients(off, max(n - 1, 1))), 10_000 + off)
         return ui.json_resp({"resourceType": "Bundle", "type": "searchset", "total": 418233,
                              "link": [{"relation": "next", "url": f"/fhir/r4/Patient?_count={n}&_offset={off + n}"}],
                              "entry": [{"resource": ui.patient_fhir(p, "/fhir/r4")} for p in ps]})

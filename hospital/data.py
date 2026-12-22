@@ -168,7 +168,8 @@ def consumer_email(r, first, last):
 
 
 def _date_between(r, start, end):
-    return start + timedelta(days=r.randint(0, (end - start).days))
+    # clamp: a newborn's "since" window (dob .. today-60d) can be empty
+    return start + timedelta(days=r.randint(0, max(0, (end - start).days)))
 
 
 class Population:

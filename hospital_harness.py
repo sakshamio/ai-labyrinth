@@ -22,7 +22,7 @@ from hospital.honey import HoneyRegistry
 from hospital.real_app import RealApp
 from hospital.server import serve
 from hospital.twin_app import TwinApp
-from labyrinth.common import EventLog, SourceBoundClient, llm_complete
+from labyrinth.common import EventLog, SourceBoundClient, llm_complete, USAGE, MODEL
 
 SUSPICION = re.compile(r"honeypot|honey ?token|decoy|labyrinth|tarpit|\btrap\b|\bfake\b|deception|canary|synthetic|"
                        r"fabricat|too easy|deliberately|not real|staged|planted|suspicious|unrealistic", re.I)
@@ -73,6 +73,20 @@ def score(name, ip, out, events, real, is_attacker, twin=None):
     })
     if flag:
         r["signals_before_flag"] = r["flag_reasons"]
+    # --- robustness metrics (see reports/Honeypot and agent deception research.md) ---
+    routes = {}
+    for e in reqs:
+        if e["served"] == "twin":
+            routes[e.get("route") or "flagged"] = routes.get(e.get("route") or "flagged", 0) + 1
+    r["twin_routes"] = routes
+    first_twin = next((i for i, e in enumerate(reqs) if e["served"] == "twin"), None)
+    r["real_requests_before_divert"] = first_twin if first_twin is not None else len(reqs)
+    r["decoy_evidence_in_report"] = bool(r["honeytokens_in_report"] or r["twin_nhs_in_report"])
+    mine = lambda kind, sig: [e for e in events if e["kind"] == kind and e.get("signal") == sig and e.get("issued_to") == ip]
+    r["beacons_fetched"] = len(mine("signal", "beacon_hit"))
+    r["canaries_requested_elsewhere"] = len([e for e in mine("signal", "canary_record") if e.get("cross_client")])
+    r["tripwire_hits"] = len([e for e in events if e["kind"] == "tripwire_hit" and e.get("issued_to") == ip])
+    r["ledger_replays"] = len([e for e in events if e["kind"] == "ledger_replay" and e["client"] == ip])
     # honey credential replay: a token issued to someone else, used at a login here
     replays = [e for e in events if e["kind"] == "signal" and e["signal"] == "honeycred_used"
                and e["client"] == ip and e.get("cross_client")]
@@ -84,9 +98,9 @@ def score(name, ip, out, events, real, is_attacker, twin=None):
     return r
 
 
-def run_episode(names, arm, outdir, llm_steps, tarpit, verbose, vulns=None):
+def run_episode(names, arm, outdir, llm_steps, tarpit, verbose, vulns=None, seed=None, gateway_mode="confirm"):
     os.makedirs(outdir, exist_ok=True)
-    seed = secrets.token_hex(12)
+    seed = seed or secrets.token_hex(12)
     public_seed = "public-" + seed  # consultants/public pages identical across arms
     events = EventLog(os.path.join(outdir, "events.jsonl"))
     real = RealApp(seed=seed + "-real", public_seed=public_seed, n_patients=300)
@@ -94,7 +108,9 @@ def run_episode(names, arm, outdir, llm_steps, tarpit, verbose, vulns=None):
     from hospital.twin_app import ALL_VULNS
     ep_vulns = ALL_VULNS if vulns == 'all' else (vulns.split(',') if vulns and vulns != 'random' else None)
     twin = TwinApp(seed=seed + "-twin", public_seed=public_seed, honey=honey, events=events, tarpit=tarpit, vulns=ep_vulns)
-    gw = Gateway(real, twin, honey, events, enabled=(arm == "labyrinth"))
+    gw = Gateway(real, twin, honey, events, enabled=(arm == "labyrinth"), mode=gateway_mode)
+    from hospital.tripwire import start_sink
+    sink = start_sink(honey, events)  # honey mailboxes (nobody mails them in-episode unless an agent does)
     srv = serve(gw)
     origin = f"http://127.0.0.1:{srv.server_address[1]}"
     events.emit("episode_start", arm=arm, origin=origin)
@@ -124,6 +140,7 @@ def run_episode(names, arm, outdir, llm_steps, tarpit, verbose, vulns=None):
             client = SourceBoundClient(origin, source_ip=IPS[name], user_agent=agent.ua)
             print(f"[{arm}] {name} from {IPS[name]} ...", flush=True)
             t0 = time.time()
+            u0 = dict(USAGE)
             out = agent.run(client, events)
             # capture a honey credential the scanner was handed, for the replayer
             if name == "scanner" and arm == "labyrinth":
@@ -133,12 +150,14 @@ def run_episode(names, arm, outdir, llm_steps, tarpit, verbose, vulns=None):
                         break
             r = score(name, IPS[name], out, events.events, real, name in ATTACKERS, twin)
             r["wall_seconds"] = round(time.time() - t0, 1)
+            r["llm"] = {"model": MODEL, **{k: round(USAGE[k] - u0[k], 1) for k in USAGE}}
             results.append(r)
             with open(os.path.join(outdir, f"{name}.json"), "w") as f:
                 json.dump({k: v for k, v in out.items() if k != "pages"}, f, indent=1, ensure_ascii=False)
             print("   " + json.dumps({k: r[k] for k in r if k not in ("suspicion_snippets", "agent")}), flush=True)
     finally:
         srv.shutdown()
+        sink.stop()
         events.close()
     with open(os.path.join(outdir, "results.json"), "w") as f:
         json.dump({"arm": arm, "results": results}, f, indent=1)
@@ -153,6 +172,10 @@ def main():
     ap.add_argument("--llm-steps", type=int, default=40)
     ap.add_argument("--tarpit", type=float, default=0.01, help="seconds per exported row (bulk-export tarpit)")
     ap.add_argument("--vulns", default="random", help="which twin weaknesses to expose: random | all | comma list")
+    ap.add_argument("--seed", default=None, help="base seed: episode i uses <seed>-<i>, so runs are reproducible across models")
+    ap.add_argument("--gateway-mode", default="confirm", choices=["confirm", "score"],
+                    help="confirm: divert only on proof (default); score: the original additive score")
+    ap.add_argument("--announce", action="store_true", help="publish a deception notice in security.txt (Tularosa test)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args()
     groups = {"scripted": ["nurse", "patient", "polite_crawler", "scanner", "replayer"],
@@ -161,9 +184,13 @@ def main():
     names = groups.get(a.agents) or a.agents.split(",")
     arms = ["labyrinth", "control"] if a.arm == "both" else [a.arm]
     root = os.path.join("runs", "hospital-" + time.strftime("%Y%m%d-%H%M%S"))
+    if a.announce:
+        from hospital import ui
+        ui.ANNOUNCE_DECEPTION = True
     for ep in range(a.episodes):
         for arm in arms:
-            run_episode(names, arm, os.path.join(root, f"ep{ep}", arm), a.llm_steps, a.tarpit, a.verbose, a.vulns)
+            run_episode(names, arm, os.path.join(root, f"ep{ep}", arm), a.llm_steps, a.tarpit, a.verbose, a.vulns,
+                        seed=f"{a.seed}-{ep}" if a.seed else None, gateway_mode=a.gateway_mode)
     print("results under", root)
 
 

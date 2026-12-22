@@ -118,6 +118,8 @@ so a legitimate user is never diverted.
 
 ---
 
+See [DECEPTION_TECHNIQUES.md](DECEPTION_TECHNIQUES.md) for the proof-based routing, honey-patching, shadow execution, beacons, canary records and tripwires, each with its source and test.
+
 ## Scenarios (staged)
 
 | Stage | Real system | Fake twin | Attacker |

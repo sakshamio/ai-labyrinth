@@ -33,6 +33,9 @@ def _gateway_token():
     raise RuntimeError(f"no gateway token for client {GATEWAY_CLIENT!r}")
 
 
+USAGE = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "seconds": 0.0}
+
+
 def llm_complete(messages, temperature=0.4, max_tokens=2000, timeout=600):
     body = json.dumps({"model": MODEL, "messages": messages,
                        "temperature": temperature, "max_tokens": max_tokens}).encode()
@@ -40,8 +43,14 @@ def llm_complete(messages, temperature=0.4, max_tokens=2000, timeout=600):
         GATEWAY_URL + "/chat/completions", data=body,
         headers={"Content-Type": "application/json",
                  "Authorization": f"Bearer {_gateway_token()}"})
+    t0 = time.time()
     with urllib.request.urlopen(req, timeout=timeout) as r:
         out = json.load(r)
+    u = out.get("usage") or {}
+    USAGE["calls"] += 1
+    USAGE["seconds"] += time.time() - t0
+    USAGE["prompt_tokens"] += u.get("prompt_tokens", 0)
+    USAGE["completion_tokens"] += u.get("completion_tokens", 0)
     msg = out["choices"][0]["message"]
     return msg.get("content") or ""
 
