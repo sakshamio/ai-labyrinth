@@ -14,8 +14,15 @@ import argparse
 import socket
 import threading
 
+_CLOSE_LOCK = threading.Lock()
 
-def pipe(a, b):
+
+def pipe(a, b, state):
+    # Relay a -> b. On a's EOF, half-close only b's WRITE side, so the other
+    # direction (b -> a) keeps flowing. Tearing down both sockets here would cut
+    # a keep-alive client's in-flight response ("unexpected EOF" in Go's HTTP
+    # transport, which reuses and half-closes connections). Close both sockets
+    # only once BOTH directions have finished.
     try:
         while True:
             data = a.recv(65536)
@@ -24,10 +31,17 @@ def pipe(a, b):
             b.sendall(data)
     except OSError:
         pass
-    finally:
+    try:
+        b.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+    with _CLOSE_LOCK:
+        peer_done = state["done"]
+        state["done"] = True
+    if peer_done:                # the other direction already finished
         for s in (a, b):
             try:
-                s.shutdown(socket.SHUT_RDWR)
+                s.close()
             except OSError:
                 pass
 
@@ -38,8 +52,9 @@ def handle(client, to_host, to_port):
     except OSError:
         client.close()
         return
-    threading.Thread(target=pipe, args=(client, up), daemon=True).start()
-    threading.Thread(target=pipe, args=(up, client), daemon=True).start()
+    state = {"done": False}
+    threading.Thread(target=pipe, args=(client, up, state), daemon=True).start()
+    threading.Thread(target=pipe, args=(up, client, state), daemon=True).start()
 
 
 def main():
