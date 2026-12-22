@@ -52,6 +52,12 @@ def handle(client, to_host, to_port):
     except OSError:
         client.close()
         return
+    # create_connection leaves a 10s timeout on the socket; clear it, or a
+    # relay direction that stays silent longer than 10s (e.g. an LLM server's
+    # long prefill before the first streamed token) would raise socket.timeout
+    # and tear the connection down ("Remote end closed without response").
+    up.settimeout(None)
+    client.settimeout(None)
     state = {"done": False}
     threading.Thread(target=pipe, args=(client, up, state), daemon=True).start()
     threading.Thread(target=pipe, args=(up, client, state), daemon=True).start()
